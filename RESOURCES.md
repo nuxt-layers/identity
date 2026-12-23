@@ -13,7 +13,7 @@ Verified and normative at `c557688acce978b5c5b74dfb3c8e9817e4cc8a79`, except the
 | Architecture instructions | [AGENTS.md](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/AGENTS.md) | Machine-assisted work |
 | Development protocol | [CONTRIBUTING.md](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/CONTRIBUTING.md) | Development method and acceptance gates |
 | Document hierarchy | [README.md](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/README.md) | Which document wins |
-| Identity design | [Identity conceptual design](https://github.com/nuxt-layers/architecture/blob/efbbf5c65a220440a8b5b67ef4bbac6b8b155029/docs/capabilities/identity/capability-record.md) | The approved responsibilities behind `CONTRACT.md` |
+| Identity design | [Identity conceptual design](https://github.com/nuxt-layers/architecture/blob/1aa57e077df5c1420681835ad27cd56b741c4a2a/docs/capabilities/identity/capability-record.md) | The approved responsibilities behind `CONTRACT.md` |
 | Identity descriptor | [artefact.json](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/capabilities/identity/artefact.json) | Interface identifiers and conceptual dependencies |
 | IAM Integration design | [Compositions record](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/compositions/iam-integration/compositions-record.md) | Directed authority and reservation order |
 | Information | [Information](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/architecture/information.md) | Shared information definitions |
