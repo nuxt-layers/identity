@@ -560,6 +560,12 @@ In evidence mode `changeId` fields carry the command's change or intent identifi
 
 **[v2]** new types, same envelope (`data` carries the aggregate's identifier and new state only): `identity.reserved`, `.reservation-cancelled`, `.retired`, `.recovery-restricted`; `tenant.activated`, `.reparented`, `.restricted`, `.restored`, `.owners-changed`; `group.restored`, `.restricted`; `recovery.opened`, `.restricted`, `.disputed`, `.resolved`, `.refused`, `.closed`; `association.requested`, `.linked`, `.revoked`, `.consolidated`; `change.requested`, `.held`, `.applied`, `.rejected`, `.cancelled`, `.expired`; `disposition.export-ready`, `.disposed`, `.retained`, `.corrected`. New aggregate types `recovery`, `association`, `change` and `disposition` go with them. These are the published names for the design's `identity.<family>.<transition>` vocabulary: `principal.activated` is `identity.provisioned`, `principal.restored` is `identity.reinstated`, `membership.admitted`/`.scheduled`/`.restored`/`.expired` are `membership.added`/`.dates-changed`/`.reinstated`/`.ended`, `group.rules-changed` is `group.settings-changed`, and `owner.*` is `group.owners-changed` or `tenant.owners-changed`.
 
+### **[v2]** audit and diagnostics
+
+Every command writes audit source evidence `identity.<operation>.<applied|accepted|held|rejected|cancelled|uncertain>`; further codes are `identity.access.denied`, `identity.directory.disclosed`, `identity.export.disclosed`, `identity.emergency.review-overdue` and `identity.reconciliation.failed`. It names the actor or workload, action, scope, revision, assurance, correlation, outcome and reason. Where independent custody is mandatory and cannot be established, the change is refused or held; an outbox or delivery receipt is not custody.
+
+Diagnostic codes: `identity.operation.failed`, `.validation.rejected`, `.authority.refused`, `.dependency.unavailable`, `.clock.unavailable`, `.invariant.violation`, `.reservation.conflict`, `.outbox.delayed`, `.outbox.failed`, `.reconciliation.failed`, `.recovery.overdue`, `.capacity.throttled`, `.lifecycle.ready`, `.lifecycle.restricted` and `.restore.fenced` (each prefixed `identity`). Neither carries names, secrets, tokens, raw requests or error text. A logging or audit transport failure never rolls back a committed change.
+
 ### Errors
 
 `IdentityError(code)` on the server; over HTTP `{ code, messageKey: 'identity.error.<code>', reason? }`.
