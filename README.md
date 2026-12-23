@@ -1,44 +1,55 @@
 # Identity
 
-> **In short:** Identity owns opaque identities, personal groups, tenants, group hierarchies and memberships. It never owns credentials, personal profiles or access decisions.
+> **AI-driven development.** This repository is part of Nuxt Layers, an experimental initiative that develops software with AI under human direction. The project owner decides requirements, governance, acceptance and releases. All contributions meet the same standards; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-This is the `@nuxt-layers/identity` foundation capability in the Nuxt Layers IAM suite. It is developed in the version-agnostic `nuxt-layers` organisation; the current implementation uses Nuxt 4. Its contract is version 1, while formal release-based integration is suspended.
+`@nuxt-layers/identity` is a Nuxt 4 **foundation** capability that answers which principal this is, what it belongs to and in which state. Other artefacts use its facts instead of keeping a second directory.
 
-## Development approach
+## Is it for you?
 
-This repository is part of an experimental AI-driven software engineering initiative. AI contributes to architecture, implementation, security assessment, testing and documentation under human direction. The project owner retains authority over requirements, governance, acceptance and releases; all contributions follow the same review and quality standards.
+| Identity provides | It leaves to others |
+|---|---|
+| Accounts for people, services and emergency use, with their lifecycle | Passwords, passkeys and sessions (Authentication) |
+| A permanent personal group for each person | Names, contact details and other personal attributes (Profile) |
+| Tenants, groups with a single parent, owners and memberships | Permissions, roles and access decisions (Authorisation) |
+| Invitations, join requests and guests | Organisational policy and approval procedures (Policy, Workflow) |
+| Directory, standing and disclosure reads, and committed events | Delivery of messages and scheduling (the host and their owners) |
+| Optional accessible pages and components, or none (headless) | Navigation, chrome and theming (the host and Theme Manager) |
 
-## Responsibility
+Group membership and hierarchy never imply permission. Identity stores no personal profile data.
 
-Identity provides identity lifecycle and provisioning, one permanent personal group for each person, many independent memberships, a zero-or-one-parent group hierarchy, tenant boundaries, governance approvals, invitations, and service identities. Group hierarchy and membership never imply permission. Identity stores opaque identifiers and safe group/service names, not people's names, contact details, credentials or session information.
+## Getting started
 
-Authentication owns sign-in, Profile owns personal information and Authorisation owns decisions. Identity accepts their capabilities through typed ports without importing other IAM packages.
+[CONTRACT.md](CONTRACT.md) is the complete public contract: installation, settings, what the host supplies, functions, routes, events, errors, screens and how to build a conforming substitute. It opens with a status table: **it specifies version 2, which is not implemented.** The code here implements version 1 and will be rebuilt from `CONTRACT.md` and the approved conceptual design; version 2 breaks some version 1 behaviour.
 
-## Integration
+In outline, a host:
 
-Read the complete [host integration contract](CONTRACT.md) to install, configure and compose this layer, including its PostgreSQL roles, required ports, security rules, optional presentation, API and background tasks. Public schemas and helper types are exported by `@nuxt-layers/identity/contracts`; adapter conformance by `@nuxt-layers/identity/conformance`.
+1. adds the package from this repository's `master` and extends the layer in `nuxt.config.ts`;
+2. applies the schema with a privileged database connection, separate from the runtime connection;
+3. calls `composeIdentity` once with the runtime pool and its clock, cryptography, authority, workload and delivery ports.
+
+With the database alone, Identity starts and refuses every protected operation.
+
+## Dependencies
+
+- **Required:** PostgreSQL, qualified time and cryptography; for protected operation, a composition that supplies the verified caller, access decision and rule disposition; event delivery; a scheduler for its tasks.
+- **Optional:** Theme Manager for the default pages.
+
+Infrastructure needs are in [infrastructure-requirements.json](infrastructure-requirements.json), the development toolchain in [toolchain.json](toolchain.json) and the manifest in [capability.json](capability.json).
 
 ## Documentation
 
-- [CONTRACT.md](CONTRACT.md) — standalone consumer contract
-- [RESOURCES.md](RESOURCES.md) — verified external architectural authorities
-- [PLAN.md](PLAN.md) — current planned remediation
-- [STORAGE-REGISTER.md](STORAGE-REGISTER.md) — persistent storage inventory
-- [Threat model](docs/threat-model.md) — security risks and controls
-- [Internal contract detail](docs/contracts.md) and [composition detail](docs/composition-contract.md) — implementation evidence, not a competing public integration contract
-- [Design history](docs/design-decisions.md) and [historical roadmap](docs/roadmap.md)
-
-## Development
-
-Use Node.js 26 LTS and pnpm 12 for development and CI. The package currently declares Nuxt 4 as a peer dependency and Node.js 22 or newer as its consumer runtime requirement; these are implementation declarations, not restrictions on the organisation name.
-
-Run `corepack pnpm install --frozen-lockfile` after dependency resolutions have been refreshed, then `corepack pnpm check`, `corepack pnpm build:playground` and `python3 scripts/check_markdown.py` as appropriate. CI is the quality gate.
+| Document | Purpose |
+|---|---|
+| [CONTRACT.md](CONTRACT.md) | Public contract and its status |
+| [PLAN.md](PLAN.md) | Remaining work |
+| [CHANGELOG.md](CHANGELOG.md) | Major changes |
+| [STORAGE-REGISTER.md](STORAGE-REGISTER.md) | Everything the layer stores |
+| [RESOURCES.md](RESOURCES.md) | Governing decisions, standards and external references |
+| [docs/contracts.md](docs/contracts.md), [docs/composition-contract.md](docs/composition-contract.md) | Maintainer detail on the version 1 code; not a specification |
+| [docs/threat-model.md](docs/threat-model.md) | Threats and controls |
+| [docs/design-decisions.md](docs/design-decisions.md), [docs/roadmap.md](docs/roadmap.md) | Design history |
+| [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) | How to work here and report vulnerabilities |
 
 ## Licence
 
-MIT
-
-
-## Minimal consumer and scheduled work
-
-The independent Nuxt consumer is in `examples/minimal-host`. CI builds and smoke-tests it, and `scripts/check_minimal_host.py` measures the ADR-0012 composition budget. The server utility `getIdentityTasks()` returns Identity-owned maintenance and outbox descriptors for a host scheduler. See `CONTRACT.md` for the refusal-only default and production IAM requirements.
+MIT; see [LICENSE](LICENSE).
