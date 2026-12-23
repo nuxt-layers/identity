@@ -72,7 +72,7 @@ Verified and normative for tooling at `7c6d160bf069d82a63b19903e1a210ab32dafced4
 
 | Entry | Document | Relied on for |
 |---|---|---|
-| Shared repository resources | [docs/README.md](https://github.com/nuxt-layers-test/development-tools/blob/7c6d160bf069d82a63b19903e1a210ab32dafced49ee3bd29082014108c8cd69/docs/README.md) | Source of `CONTRIBUTING.md`, `CLAUDE.md`, `.gitignore`, `.node-version`, `.npmrc`, `.editorconfig`, `.gitattributes` and the common part of `AGENTS.md` |
+| Shared repository resources | [docs/README.md](https://github.com/nuxt-layers-test/development-tools/blob/7c6d160bf069d82a63b19903e1a210ab32dafced49ee3bd29082014108c8cd69/docs/README.md) | Source of `CONTRIBUTING.md`, `CLAUDE.md`, `.gitignore`, `.node-version`, `.npmrc`, `.editorconfig`, `.gitattributes` and the common part of `AGENTS.md`. One exception: `CLAUDE.md` adds a heading after the import, because this repository's Markdown check requires one |
 | Toolchain catalogue | [toolchain-catalogue.json](https://github.com/nuxt-layers-test/development-tools/blob/7c6d160bf069d82a63b19903e1a210ab32dafced49ee3bd29082014108c8cd69/toolchain-catalogue.json) | Source of `toolchain.json` and `.node-version` |
 
 ## Theme Manager and standards
