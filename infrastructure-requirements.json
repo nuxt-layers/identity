@@ -7,7 +7,7 @@
       "kind": "database",
       "port": "database",
       "contract": "CONTRACT.md",
-      "compatibility": "pg-compatible pool to PostgreSQL 16 or later (contract version 2 is accepted against 18); owner-scoped schema `identity`; separate migration and runtime roles without superuser or BYPASSRLS; row-level security; durable logged tables; point-in-time recovery (acceptance gate DB-01)",
+      "compatibility": "pg-compatible pool to PostgreSQL 18; owner-scoped schema `identity`; separate migration and runtime roles without superuser or BYPASSRLS; row-level security; durable logged tables; point-in-time recovery (acceptance gate DB-01)",
       "optional": false,
       "failureBehavior": "Refuse affected operations with `unavailable`; never fall back to memory, files or another store."
     },
@@ -16,7 +16,7 @@
       "kind": "trusted-time",
       "port": "clock",
       "contract": "CONTRACT.md",
-      "compatibility": "UTC instants from the installation's qualified time source (acceptance gate UTC-01); version 1 uses the host system clock when no port is supplied",
+      "compatibility": "UTC instants from the installation's qualified time source (acceptance gate UTC-01); no system-clock fallback",
       "optional": false,
       "failureBehavior": "Refuse time-dependent operations with `unavailable`; keep records and never accept by expiry."
     },

@@ -6,14 +6,14 @@
 
 ## Governing architecture (`nuxt-layers/architecture`)
 
-Verified and normative at `c557688acce978b5c5b74dfb3c8e9817e4cc8a79`.
+Verified and normative at `c557688acce978b5c5b74dfb3c8e9817e4cc8a79`, except the Identity design, which is pinned to the revision that introduces this contract.
 
 | Entry | Document | Relied on for |
 |---|---|---|
 | Architecture instructions | [AGENTS.md](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/AGENTS.md) | Machine-assisted work |
 | Development protocol | [CONTRIBUTING.md](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/CONTRIBUTING.md) | Development method and acceptance gates |
 | Document hierarchy | [README.md](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/README.md) | Which document wins |
-| Identity design | [Identity conceptual design](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/capabilities/identity/capability-record.md) | The approved responsibilities behind `CONTRACT.md` |
+| Identity design | [Identity conceptual design](https://github.com/nuxt-layers/architecture/blob/efbbf5c65a220440a8b5b67ef4bbac6b8b155029/docs/capabilities/identity/capability-record.md) | The approved responsibilities behind `CONTRACT.md` |
 | Identity descriptor | [artefact.json](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/capabilities/identity/artefact.json) | Interface identifiers and conceptual dependencies |
 | IAM Integration design | [Compositions record](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/compositions/iam-integration/compositions-record.md) | Directed authority and reservation order |
 | Information | [Information](https://github.com/nuxt-layers/architecture/blob/c557688acce978b5c5b74dfb3c8e9817e4cc8a79/docs/architecture/information.md) | Shared information definitions |
@@ -64,7 +64,11 @@ Verified at the stated revision. The owning repository's contract stays authorit
 | Authentication contract | [CONTRACT.md](https://github.com/nuxt-layers/authentication/blob/89af881802f06a67ba62cc1a63446ddcad4b1524/CONTRACT.md) | Provisioning, sign-in status, service custody, recovery |
 | Authorisation contract | [CONTRACT.md](https://github.com/nuxt-layers/authorisation/blob/188c252eddef4b7499a7019735e4455fe76b39f9/CONTRACT.md) | Directory, governance facts, access decisions |
 | Profile contract | [CONTRACT.md](https://github.com/nuxt-layers/profile/blob/dcb758c477f46f16d3934a00f98101aff1e9412d/CONTRACT.md) | Disclosure context |
-| IAM Integration contract | [CONTRACT.md](https://github.com/nuxt-layers/iam-integration/blob/04684eb88fc6c14b7aff3a9ffd5ef364a31d6fe2/CONTRACT.md) | Cross-capability bindings |
+| IAM Integration contract | [CONTRACT.md](https://github.com/nuxt-layers/iam-integration/blob/705a2fdc4452bf349abee716e502759c6e72a6fa/CONTRACT.md) | Cross-capability bindings |
+| Clock contract | [CONTRACT.md](https://github.com/nuxt-layers/clock/blob/6c52d96ae960a2c593d60f758b8530ae4d45163b/CONTRACT.md) | Time port |
+| UUID Generator contract | [CONTRACT.md](https://github.com/nuxt-layers/uuid-generator/blob/ea5f2d390a553a681f04fdc2988d8a438a3995d7/CONTRACT.md) | Identifier generation |
+| Cryptographic contract | [CONTRACT.md](https://github.com/nuxt-layers/cryptographic/blob/68b6064d0dfb6d13c92ea461b09d79d55483a113866b8bbd9d63029a3bed12fb/CONTRACT.md) | Digests and protected values |
+| Error Normalisation contract | [CONTRACT.md](https://github.com/nuxt-layers/error-normalisation/blob/b5ff86f1e97677fc9748bc9699ca76f2aaa19e6b/CONTRACT.md) | Error catalogue and projection |
 
 ## Shared repository resources
 
@@ -82,6 +86,7 @@ Verified and normative for tooling at `7c6d160bf069d82a63b19903e1a210ab32dafced4
 | Semantic Presentation Guide | [Guide](https://github.com/nuxt-layers/theme-manager/blob/master/docs/semantic-presentation-guide.md) | Unverified; normative for default pages | Choosing and pairing colour tokens |
 | ASVS | [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) | Normative target (5.0) | Level 2 with applicable higher controls |
 | NIST 800-63 | [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) | Normative for assurance terms | AAL1, AAL2, phishing resistance |
+| RFC 8785 | [JSON canonicalisation](https://www.rfc-editor.org/rfc/rfc8785) | Normative | Command digests |
 | SCIM schema | [RFC 7643](https://www.rfc-editor.org/rfc/rfc7643) | Normative | Structural users and groups |
 | SCIM protocol | [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644) | Informative | A composed SCIM endpoint |
 | UTS #39 | [Unicode security mechanisms](https://www.unicode.org/reports/tr39/) | Normative | Safe and confusable names |

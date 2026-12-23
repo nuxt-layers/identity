@@ -19,19 +19,19 @@ Group membership and hierarchy never imply permission. Identity stores no person
 
 ## Getting started
 
-[CONTRACT.md](CONTRACT.md) is the complete public contract: installation, settings, what the host supplies, functions, routes, events, errors, screens and how to build a conforming substitute. It opens with a status table: **contract version 1 is implemented; version 2 is a target and is not.**
+[CONTRACT.md](CONTRACT.md) is the complete public contract: installation, settings, what the host supplies, functions, routes, events, errors, screens and how to build a conforming substitute. It opens with a status table: **it specifies version 2, which is not implemented.** The code here implements version 1 and will be rebuilt from `CONTRACT.md` and the approved conceptual design; version 2 breaks some version 1 behaviour.
 
 In outline, a host:
 
 1. adds the package from this repository's `master` and extends the layer in `nuxt.config.ts`;
 2. applies the schema with a privileged database connection, separate from the runtime connection;
-3. calls `composeIdentity` once with the runtime pool and its security and delivery ports.
+3. calls `composeIdentity` once with the runtime pool and its clock, cryptography, authority, workload and delivery ports.
 
-With the database alone, Identity starts and refuses every protected operation. An independent consumer is in `examples/minimal-host`.
+With the database alone, Identity starts and refuses every protected operation.
 
 ## Dependencies
 
-- **Required:** PostgreSQL supplied by the host; for protected operation, a verified caller (Authentication) and access decisions with approver qualification (Authorisation); event delivery; a scheduler for its tasks.
+- **Required:** PostgreSQL, qualified time and cryptography; for protected operation, a composition that supplies the verified caller, access decision and rule disposition; event delivery; a scheduler for its tasks.
 - **Optional:** Theme Manager for the default pages.
 
 Infrastructure needs are in [infrastructure-requirements.json](infrastructure-requirements.json), the development toolchain in [toolchain.json](toolchain.json) and the manifest in [capability.json](capability.json).
@@ -45,7 +45,7 @@ Infrastructure needs are in [infrastructure-requirements.json](infrastructure-re
 | [CHANGELOG.md](CHANGELOG.md) | Major changes |
 | [STORAGE-REGISTER.md](STORAGE-REGISTER.md) | Everything the layer stores |
 | [RESOURCES.md](RESOURCES.md) | Governing decisions, standards and external references |
-| [docs/contracts.md](docs/contracts.md), [docs/composition-contract.md](docs/composition-contract.md) | Maintainer detail on version 1 |
+| [docs/contracts.md](docs/contracts.md), [docs/composition-contract.md](docs/composition-contract.md) | Maintainer detail on the version 1 code; not a specification |
 | [docs/threat-model.md](docs/threat-model.md) | Threats and controls |
 | [docs/design-decisions.md](docs/design-decisions.md), [docs/roadmap.md](docs/roadmap.md) | Design history |
 | [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) | How to work here and report vulnerabilities |

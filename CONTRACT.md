@@ -1,196 +1,208 @@
 # Identity — Consumer Contract
 
-> **In short:** compose Identity as a Nuxt layer, give it a PostgreSQL pool and server-side authority ports, and consume only the server functions, HTTP routes, events and components declared here. Identity owns principals, groups, tenants and memberships; it never holds credentials, personal profiles or permission decisions.
+> **In short:** compose Identity as a Nuxt layer, give it a PostgreSQL pool, qualified time, cryptography and a trusted authority provider, and use only the functions, routes, events and components declared here. Identity owns principals, groups, tenants and memberships. It never holds credentials, personal profiles, permission decisions, policies or approval procedures.
 
 | Status | Value |
 |---|---|
-| Document | **Target contract**, contract version 2 (`2.0.0-target`) |
-| Implemented today | Contract version 1, package `0.0.0`. Everything not marked **[v2]** is implemented as version 1 |
-| Not implemented | Everything marked **[v2]**. No implementation, release or verification of version 2 exists |
-| Compatibility | Version 2 only adds. Every version 1 export, function, route, permission, error code, event type and schema keeps its name and shape |
-| Deprecated in version 2 | Identity's built-in approvals engine and safety periods (see *Governance and evidence*). Still available; removal needs a later contract version |
-| Behaviour that changes in version 2 | Sensitive actions require authentication at most 5 minutes old (version 1: 15 minutes, `critical` only). Some limits narrow for new settings only (see *Settings*) |
-
-Markers: unmarked items behave as described today. **[v2]** items are specified but unavailable: calling one on version 1 fails because it does not exist. Consumers may build against **[v2]** items with a substitute (see *Test substitutes*), never assume them in production.
+| Document | **Target contract**, contract version 2 (`2.0.0-target`). The specification Identity is built from |
+| Implementation | Not implemented, released or verified. The code in this repository implements contract version 1, which this document replaces |
+| Compatibility with version 1 | **Breaking.** See *Changes from contract version 1* |
+| Unbuilt dependencies | UUID Generator and Cryptographic publish target contracts only |
 
 ## Install
 
-Add `"@nuxt-layers/identity": "github:nuxt-layers/identity#master"` to the host's `dependencies`, resolve with pnpm and commit the lockfile (CI installs with `--frozen-lockfile`). Requires Nuxt `^4.5.0`, Node.js `>=22`, PostgreSQL 16 or later (version 2 is accepted against 18) and a `pg`-compatible driver installed by the host.
+Add `"@nuxt-layers/identity": "github:nuxt-layers/identity#master"` to the host's `dependencies`, resolve with pnpm and commit the lockfile. Requires Nuxt `^4.5.0`, Node.js `>=22`, PostgreSQL 18 and a `pg`-compatible driver installed by the host.
 
 ```ts
 // nuxt.config.ts
-export default defineNuxtConfig({
-  extends: ['@nuxt-layers/identity'],
-  identity: { presentation: true, pages: { enabled: true } },
-})
+export default defineNuxtConfig({ extends: ['@nuxt-layers/identity'], identity: { presentation: true, pages: { enabled: true } } })
 ```
 
 ```ts
 // server/plugins/identity.ts
 export default defineNitroPlugin(() => {
-  composeIdentity({ database: { dialect: 'postgres', pool: runtimePool }, accessDecision, approvalPolicy, subjectResolver, eventPublisher })
+  composeIdentity({ database: { dialect: 'postgres', pool: runtimePool }, clock, cryptography, authority, workloads, eventPublisher })
 })
 ```
 
-`composeIdentity` is the one composition call. With `database` alone it starts **refusal-only**: every privileged decision is denied, no approver qualifies, every caller is anonymous and outbox delivery fails. That is a safe start, not a working installation. Composition of all capability-specific wiring stays within 50 lines.
+`composeIdentity` is the one composition call and stays, with its adapters, within 50 lines. Only `database` is needed to start; an operation whose port is missing is refused. Nothing falls back to memory, to the system clock or to allow.
 
-Before first use, an operator applies the schema with a separate privileged pool: `migrateIdentityDatabase({ pool: migrationPool, runtimeRole, schema? })`. The runtime role must own nothing, not be a superuser and not have `BYPASSRLS`.
-
-### Package entry points
+An operator first applies the schema with a separate privileged pool: `migrateIdentityDatabase({ pool: migrationPool, runtimeRole, schema? }) → Promise<string[]>`. The runtime role owns nothing, is not a superuser and has no `BYPASSRLS`.
 
 | Import | Contents |
 |---|---|
 | `@nuxt-layers/identity` | The Nuxt layer |
-| `@nuxt-layers/identity/contracts` | Schemas (Zod), types, constants and pure helpers. Imports only `zod` |
+| `@nuxt-layers/identity/contracts` | Zod schemas, types, constants and pure helpers. Imports only `zod` |
 | `@nuxt-layers/identity/conformance` | `identityDirectoryConformance` |
 | `@nuxt-layers/identity/capability` | `capability.json` |
-| `@nuxt-layers/identity/presentation` | Messages, message formatting, semantic classes, deliberate colour pairings |
+| `@nuxt-layers/identity/presentation` | Messages, semantic classes, deliberate colour pairings |
 | `@nuxt-layers/identity/tailwind.css` | Presentation source paths |
 
-Server functions are Nitro auto-imports. Nothing else is public: never import `server/internal`, migrations or database objects.
+Server functions are Nitro auto-imports. Never import `server/internal`, migrations or database objects.
 
 ## Settings
 
-| Setting | Default | Meaning |
+| Setting | Default | Meaning and bounds |
 |---|---|---|
-| `NUXT_IDENTITY_BASE_URL` (`runtimeConfig.identity.baseUrl`) | empty | Public origin. Mutations need a matching `Origin` or `Referer`; empty refuses all mutations |
-| `NUXT_PUBLIC_IDENTITY_LOCALE` (`runtimeConfig.public.identity.locale`) | `en-GB` | Screen locale |
-| `runtimeConfig.public.identity.routes.signIn` | `/sign-in` | Sign-in destination |
-| `runtimeConfig.public.identity.routes.{account,group,invitation,change}` | the paths in *Screens* | Links between screens |
-| `identity.presentation` | `true` | `false` registers no pages, components or styles |
-| `identity.pages.enabled` | `true` | `false` keeps components without pages |
-| `identity.pages.paths` | *Screens* | `group` keeps `:groupId`; `change` keeps `:changeId` |
+| `NUXT_IDENTITY_BASE_URL` (`runtimeConfig.identity.baseUrl`) | empty | HTTPS public origin. Every mutation needs a matching `Origin` or `Referer`; empty refuses all mutations. Plain HTTP only for isolated development |
+| `NUXT_PUBLIC_IDENTITY_LOCALE` | `en-GB` | BCP 47 screen locale |
+| `runtimeConfig.public.identity.routes.*` | *Screens*; `signIn` `/sign-in` | Safe local paths that keep their parameters |
+| `identity.presentation` / `identity.pages.enabled` | `true` / `true` | `presentation: false` registers no pages, components or styles |
+| `identity.pages.paths` | *Screens* | Override paths |
 | `database.schema` | `identity` | `^[a-z_][a-z0-9_]{0,62}$` |
-| `policy` | secure defaults | `IdentityPolicyInput`, below. Loosening past a default needs `riskTreatment` |
+| `policy` | below | `IdentityPolicyInput` |
 
-### Policy
+`resolveIdentityPolicy(input)` returns the frozen policy or throws `TypeError`. These are technical controls, never organisational policy.
 
-`IdentityPolicyInput` takes any of these, plus `jurisdictions` (default `['uk-gdpr']`), `dataRegions` (`['uk']`), `defaultHomeTenantId` and `platformGroupId` (both `null`), `disposalParticipants` (`[]`) and `riskTreatment` (`null`).
+| Policy key | Default | Bounds |
+|---|---|---|
+| `defaultHomeTenantId`, `platformGroupId` | `null` | Required for uninvited registration and re-homing, and for installation governance. Neither grants access |
+| `reservationLifetimeMinutes` | 1440 | 15–1440 |
+| `invitationLifetimeMinutes` | 20160 | 5–20160 |
+| `joinRequestLifetimeDays` | 7 | 1–30 |
+| `changeRequestLifetimeDays` | 7 | 1–14 |
+| `closureGraceDays` | 30 | 7–30. Restriction is immediate regardless |
+| `exportLifetimeHours` | 24 | 1–24 |
+| `guestTermDays` | 90 | 1–365; a group may be stricter |
+| `pageSize`, `batchLimit` | 25, 100 | 1–100 |
+| `rateLimit` | 120 reads and 30 mutations a minute per person; 1,000 reads a minute per workload | Positive integers |
+| `invitationsPerInviterPerHour`, `invitationsPerGroupPerDay`, `acceptanceAttemptsPerHour` | 50, 200, 20 | 1–500, 1–5000, 1–100 |
+| `retention` | *Retention* | Qualified lawful constraints override |
+| `dataRegions` | `['uk']` | Regions this installation provides |
+| `disposalParticipants` | `[]` | Owners whose disposal receipts are awaited |
+| `riskTreatment` | `null` | Required to loosen any default |
 
-| Key | Default | Bounds (v1) | **[v2]** bounds for new values |
-|---|---|---|---|
-| `closureGraceDays` | 30 | 7–90 | 7–30 |
-| `pendingConfirmationHours` | 24 | 1–72 | 0.25–24 (`reservationLifetime`) |
-| `invitationExpiryDays` | 14 | 1–30 | 5 minutes–14 days |
-| `approvalExpiryDays` | 7 | 1–14 | unchanged; join requests gain their own `joinRequestLifetimeDays` 7 (1–30) |
-| `publishedDelayHighHours` / `publishedDelayCriticalHours` | 72 / 168 | 24–336 / 72–720 | deprecated |
-| `orphanRecoveryDelayDays` / `recoveryHoldHours` | 14 / 72 | 7–60 / 24–336 | deprecated |
-| `guestTermDays` | 90 | 1–365 | unchanged |
-| `maxHierarchyDepth` | 10 | 1–32 | unchanged |
-| `invitationsPerInviterPerHour`, `invitationsPerGroupPerDay`, `acceptanceAttemptsPerHour` | 50, 200, 20 | 1–500, 1–5000, 1–100 | unchanged |
-| `tenantClosingNoticeDays` | 30 | 30–180 | unchanged |
-| `retentionOutboxDays`, `retentionInvitationDays` | 30, 90 | 7–365, 14–365 | unchanged; unused invitation digests are removed on expiry or use |
-| `retentionJoinRequestDays` | 365 | 30–2555 | default 90 |
-| `retentionGovernanceChangeDays`, `retentionBreakGlassReviewDays` | 730, 2555 | 365–2555, 730–2555 | unchanged |
-
-`resolveIdentityPolicy(input)` returns the frozen `IdentityPolicy` or throws `TypeError`. **Upgrades keep effective values:** narrowed bounds and changed defaults apply to new installations and new amendments. An existing value outside a **[v2]** bound keeps working and readiness reports `degraded` until amended.
-
-**[v2]** settings: `identity.exportLifetimeHours` 24 (1–24); `identity.pageSize` 25 and `identity.batchLimit` 100 (1–100); `identity.rateLimit` 120 reads and 30 mutations per minute per person, 1,000 reads per minute per workload. Page size applies to new queries only; the version 1 member list stays at 100.
+Fixed, not settings: reservation at most 5 seconds; tree depth at most 64; page and batch at most 100; body at most 64 KiB; owner floor; isolation; no impersonation. New groups allow join requests, not open joining; pausing allowed; guests for 90 days; former-member history to administrators; departure attribution `anonymise`.
 
 ## Host passes
 
-| Port | Shape | Required | Without it |
-|---|---|---|---|
-| `database` | `{ dialect: 'postgres', pool: { query(text, values?), connect(), end() }, schema? }` | Yes | Composition throws |
-| `accessDecision` | `decide({ subject, permission, groupId, correlationId }) → Promise<AccessDecision>` | For protected operations | Deny all |
-| `approvalPolicy` | `riskOf(permission)`, `qualifies({ approverId, permission, groupId })`, `countQualifying({ permission, groupId, excludingId, limit })`, all async | For built-in approvals | No approver |
-| `subjectResolver` | `resolve(event) → Promise<IdentitySubject \| null>` | For HTTP | Anonymous (401) |
-| `eventPublisher` | `publish(event: IdentityEvent) → Promise<void>`; rejects when undelivered | For relay | Delivery refused |
-| `clock` | `now(): Date` | No | System clock |
-| `policy` | `IdentityPolicyInput` | No | Secure defaults |
+| Port | Shape | Without it |
+|---|---|---|
+| `database` | `{ dialect: 'postgres', pool: { query(text, values?), connect(), end() }, schema? }` | Composition throws |
+| `clock` | `{ now(): string }`: the `ClockPort` of `@nuxt-layers/clock` contract 1.3, qualified server time | Time-dependent operations refused; nothing expires or is accepted |
+| `cryptography` | below | Invitations, digests, cursors and exports refused |
+| `authority` | below | Every protected operation and route refused |
+| `workloads` | below | Every trusted operation refused |
+| `eventPublisher` | `publish(event: IdentityEvent): Promise<void>`; rejects when undelivered | Events stay in the outbox |
+| `invitationDelivery` | `deliver({ invitationId, audienceRef, secret }): Promise<{ receipt: string }>` | Asynchronous delivery refused |
+| `policy` | `IdentityPolicyInput` | Defaults |
 
-Each has an individual `provideIdentity{Database,AccessDecision,ApprovalPolicy,SubjectResolver,EventPublisher,Clock,Policy}(port)` and `useIdentity…()` counterpart. A missing mandatory port raises `IdentityCompositionError(port)`. A port that throws or answers malformed data fails the operation with `unavailable`; nothing defaults to allow.
+Each port also has `provideIdentity<Port>(port)` and `useIdentity<Port>()`. A missing port raises `IdentityCompositionError(port)`. A port that throws or answers malformed data fails the operation; it never allows.
+
+Library dependencies (installed with the package, not ports): `@nuxt-layers/uuid-generator` (`generateUuid(7)`, `validateUuid`), `@nuxt-layers/error-normalisation` 0.1.0 (`normaliseError`, `prepareMessageReference`) and `@nuxt-layers/cryptographic`.
 
 ```ts
-type IdentitySubject = { principalId: Id, authenticatedAt: Instant, assurance: { level: 'aal1' | 'aal2', phishingResistant: boolean } }
-type StepUpRequirement = { minimumLevel: 'aal1' | 'aal2', phishingResistant: boolean, maxAuthenticationAgeSeconds: number | null }
-type AccessDecision =
-  | { allowed: true }
-  | { allowed: false, reason: 'not-permitted' }
-  | { allowed: false, reason: 'insufficient-assurance', requirement: StepUpRequirement }
+import type { Policy as CryptoPolicy, Authority as CryptoAuthority, Context, KeyProvider, Ownership, ProfileId } from '@nuxt-layers/cryptographic'
+type CryptographyPort = {
+  request(input: { purpose: 'invitation-digest' | 'command-digest' | 'cursor' | 'delivery' | 'export', scope: Scope, resource: string }):
+    Promise<{ ownership: Ownership, profile: ProfileId, context: Context, policy: CryptoPolicy, authority: CryptoAuthority, provider?: KeyProvider }>
+}
 ```
 
-The subject comes only from a verified server session. `principalId` is Identity's identifier.
+Invitation secrets are 256 random bits from the operating system. `provider` is required for `cursor`, `delivery` and `export`.
 
-### **[v2]** ports
+### Authority
 
-`composeIdentity` also accepts the following. Supplying both a shared port and its version 1 counterpart is a composition error.
+The composition, never Identity, obtains who is calling, what is permitted and which rules apply. Identity imports no capability and only checks that the answer is bound to the request.
 
 ```ts
-// Shared ADR-0012 shapes; alternatives to subjectResolver and accessDecision.
-resolveCaller(event): Promise<{ tenantId: Id | null, subjectId: Id | null, assurance: IdentitySubject['assurance'] & { authenticatedAt: Instant } | null }>
-decide(caller, action: IdentityPermissionName, resource: { kind: 'group' | 'tenant' | 'identity' | 'installation', id: Id | null }): Promise<{ allowed: boolean, reason: string }>
-// Governing rules and procedural completion, evaluated by the composition, never by Identity.
-procedure.disposition(intent: CommandIntent): Promise<
+type AuthorityPort = { establish(event: unknown, intent: Intent): Promise<Authority | null> }  // null: no verified caller
+type Intent = { operation: IdentityOperation, scope: Scope, requestId: string | null, requestDigest: string,
+  expectedRevisions: Revisions, actorId: Id | null /* unset on input to establish */ }
+type Authority = { caller: IdentitySubject, correlationId: CorrelationId, decision: Decision, disposition: Disposition | null }
+type IdentitySubject = { principalId: Id, authenticatedAt: Instant, assurance: { level: 'aal1' | 'aal2', phishingResistant: boolean } }
+type Decision =
+  | { outcome: 'self' }                                   // an own-principal or own-membership operation
+  | { outcome: 'permitted', permission: IdentityPermissionName, scope: Scope, decisionRef: string, requestDigest: string, issuedAt: Instant, expiresAt: Instant }
+  | { outcome: 'refused' }
+  | { outcome: 'step-up', requirement: StepUpRequirement }
+type StepUpRequirement = { minimumLevel: 'aal1' | 'aal2', phishingResistant: boolean, maxAuthenticationAgeSeconds: number | null }
+type Disposition =
   | { status: 'not-applicable', authorityRef: string, validUntil: Instant }
   | { status: 'completed', evidence: CompletionEvidence }
-  | { status: 'required' | 'unknown' }>
-// Verified callers of the trusted server-only operations.
-workloads.verify(context: unknown, operation: string): Promise<{ workloadId: string, scope: Scope, validUntil: Instant } | null>
-// Protected delivery of an invitation secret; the only holder of the recipient's address.
-invitationDelivery.deliver(input: { invitationId: Id, audienceRef: Ref, secret: string }): Promise<{ receipt: string }>
-
-type CommandIntent = { operation: string, scope: Scope, requestId: string, requestDigest: string, expectedRevisions: Revisions, actorId: Id }
-type CompletionEvidence = CommandIntent & { evidenceRef: string, procedureRevision: string, issuedAt: Instant, expiresAt: Instant }
-type Scope = { kind: 'installation' } | { kind: 'tenant', tenantId: Id } | { kind: 'group', tenantId: Id, groupId: Id } | { kind: 'personal', identityId: Id }
-type Revisions = Record<string, number>
-type Ref = { owner: string, type: string, id: string, scope: Scope, version?: string }
+  | { status: 'required' | 'unknown' }
+type CompletionEvidence = Intent & { evidenceRef: string, procedureRevision: string, issuedAt: Instant, expiresAt: Instant }
 ```
 
-Missing, `required` or `unknown` disposition refuses with `procedure-required`. Evidence that does not match the intent exactly, is expired or was used before refuses with `invalid-evidence`. A verified `not-applicable` executes at once: Identity invents no approval or waiting period. A confirmed absence needs no live provider call.
+Queries pass `disposition: null`. For a command, `null`, `required` or `unknown` is `procedure-required`; `not-applicable` executes at once, with no approval or waiting period. A decision or evidence that does not match operation, scope, actor, digest or revisions, has expired or was already used is `invalid-evidence`. `requestDigest` is SHA-256, as lower-case hex, of `identityCommandBytes({ operation, scope, requestId, expectedRevisions, input })` from `./contracts` (canonical JSON, RFC 8785). `establish` is never called by a source read.
+
+### Workloads
+
+```ts
+type WorkloadPort = { verify(context: unknown, operation: IdentityOperation): Promise<{ workloadId: string, scope: Scope, validUntil: Instant } | null> }
+```
+
+`null`, an expired answer or a scope that does not cover the target is `forbidden`. A workload string is never a user permission.
 
 ## Client and server functions
 
 ### Common types
 
 ```ts
-type Id = string       // lower-case UUIDv7 issued by Identity
-type CorrelationId = string // any lower-case UUID
-type Instant = string  // ISO 8601 UTC
-type ReasonCode = string // ^[a-z][a-z0-9]*(-[a-z0-9]+)*$, at most 64
-type SafeName = string // 1–100 code points; see checkSafeName
+type Id = string              // lower-case UUID; new ones are version 7; identifiers from version 1 remain valid
+type CorrelationId = string   // lower-case UUID
+type Instant = string         // ISO 8601 UTC with milliseconds
+type ReasonCode = string      // ^[a-z][a-z0-9]*(-[a-z0-9]+)*$, at most 64
+type SafeName = string        // 1–100 code points; checkSafeName
+type Code = string            // jurisdiction or region code
+type Scope = { kind: 'installation' } | { kind: 'tenant', tenantId: Id } | { kind: 'group', tenantId: Id, groupId: Id } | { kind: 'personal', identityId: Id }
+type Ref = { owner: string, type: string, id: string, scope: Scope, version?: string }
+type Revisions = Record<string /* record id */, number /* positive */>
+type Meta = { revision: number, createdAt: Instant, updatedAt: Instant }
+type Consistency = { consistency: 'strong' | 'bounded' }   // bounded is at most 30 seconds old and authorises nothing
+type PageQuery = { cursor?: string, limit?: number, sort?: 'name' | 'created' | 'state', direction?: 'asc' | 'desc' }
+type Result<T> = { value: T, sourceRevision: string, observedAt: Instant, consistency: 'strong' | 'bounded', coverage: 'complete' | 'partial', nextCursor?: string }
+type Receipt = { requestId: string, status: 'applied' | 'accepted' | 'held' | 'rejected' | 'cancelled' | 'uncertain',
+  resourceRef?: Ref, revision?: number, effectiveAt?: Instant, reason?: ReasonCode, operationStatusRef?: string }
+type Command<T> = T & { requestId: string /* 1–128 */, expected?: Revisions }
 type IdentityKind = 'person' | 'service' | 'break-glass'
-type IdentityState = 'pending' | 'active' | 'paused' | 'suspended' | 'closure-pending' | 'closed'
+type Standing = 'reserved' | 'active' | 'paused' | 'suspended' | 'closure-pending' | 'closed' | 'retired'
 type GroupKind = 'personal' | 'standard'
-type GroupState = 'active' | 'orphaned' | 'archived'          // records may also be 'deleted'
 type MembershipKind = 'member' | 'guest'
 type MembershipState = 'active' | 'paused' | 'suspended' | 'ended'
-type EffectiveStatus = MembershipState | 'not-started'
 type EndReason = 'left' | 'removed' | 'expired' | 'identity-closed' | 'group-archived' | 'group-deleted'
-type RiskLevel = 'low' | 'medium' | 'high' | 'critical'
-type Consistency = { consistency: 'strong' | 'bounded' }      // bounded is at most 30 seconds old
 ```
 
-Every exported record is a strict object: unknown fields are refused. Identifiers are opaque; never derive them from names or addresses. Server functions take `correlationId` and, where a person acts, a verified `subject`. Each rejects with `IdentityError`.
+Every record, input and event is a strict object: unknown fields are refused. Cursors are opaque and bound to actor, scope, query and revision. `applied` means committed here only; `accepted` and `held` are stored intent, not effect. `uncertain` is resolved with `operationStatus`, never by repeating under a new `requestId`. The same `requestId` and content returns the same receipt; other content is `idempotency-conflict`. An `expected` revision that has moved is `stale-revision`.
 
 ### Records
 
 ```ts
-type IdentityRecord = { identityId: Id, kind: IdentityKind, state: IdentityState, previousState: 'active' | 'paused' | 'suspended' | null,
-  homeTenantId: Id, personalGroupId: Id | null, ownerGroupId: Id | null, createdAt: Instant, stateChangedAt: Instant, deadlineAt: Instant | null, version: number }
-type TenantRecord = { tenantId: Id, externalId: string | null, state: 'active' | 'closing' | 'closed', jurisdiction: string, dataRegion: string,
-  createdAt: Instant, closesAt: Instant | null, version: number }
+type IdentityRecord = Meta & { identityId: Id, kind: IdentityKind, standing: Standing, previousStanding: 'active' | 'paused' | 'suspended' | null,
+  homeTenantId: Id, personalGroupId: Id | null, ownerGroupId: Id | null, closureDueAt: Instant | null, recoveryRestrictionUntil: Instant | null }
+type TenantRecord = Meta & { tenantId: Id, parentTenantId: Id | null, name: SafeName | null, jurisdiction: Code, dataRegion: Code,
+  state: 'pending' | 'active' | 'restricted-recovery' | 'closing' | 'closed', partyRef: Ref | null, externalRequestRef: Ref | null, closureDueAt: Instant | null }
+type GroupRules = { admissionMode: 'closed' | 'invitation' | 'request' | 'open', pauseAllowed: boolean, guestsAllowed: boolean, guestTermDays: number,
+  departure: DeparturePolicy, source: Ref /* the authority that supplied these rules */ }
 type DeparturePolicy = { attribution: 'keep-name' | 'pseudonymise' | 'anonymise', historyVisibility: 'all-members' | 'administrators' | 'nobody',
-  deletionRequests: 'anonymise' | 'erase-where-lawful' | 'review', retentionReasons: ReasonCode[] /* max 16 */ }
-type GroupSettings = {
-  joining: { requests: boolean, open: boolean, invitationAcceptance: { member: 'immediate' | 'confirm', guest: 'immediate' | 'confirm' } },
-  pausing: 'allowed', guests: { allowed: boolean, termDays: number },
-  approvals: { required: { low: 0 | 1, medium: 0 | 1, high: 1 | 2, critical: 1 | 2 }, referenceRequired: boolean },
-  onArchive: 'end-memberships' | 'read-only', departure: DeparturePolicy }
-type GroupRecord = { groupId: Id, tenantId: Id, kind: GroupKind, parentGroupId: Id | null, name: SafeName | null, externalId: string | null,
-  state: GroupState | 'deleted', settings: GroupSettings | null, createdAt: Instant, version: number }
-type MembershipRecord = { membershipId: Id, identityId: Id, groupId: Id, tenantId: Id, kind: MembershipKind, state: MembershipState, owner: boolean,
-  foundingOwner: boolean, startsAt: Instant, endsAt: Instant | null, endedAt: Instant | null, endReason: EndReason | null,
-  reasonCode: ReasonCode | null, createdAt: Instant, version: number }
-type InvitationRecord = { invitationId: Id, groupId: Id, tenantId: Id, kind: MembershipKind, inviteeIdentityId: Id | null, tokenDigest: string,
-  invitedBy: Id, createdAt: Instant, expiresAt: Instant, membershipStartsAt: Instant | null, membershipEndsAt: Instant | null,
-  requiresConfirmation: boolean, state: 'open' | 'awaiting-confirmation' | 'accepted' | 'refused' | 'declined' | 'revoked' | 'expired',
-  acceptedBy: Id | null, acceptedAt: Instant | null, confirmedBy: Id | null, decidedAt: Instant | null, version: number }
-type JoinRequestRecord = { joinRequestId: Id, groupId: Id, tenantId: Id, identityId: Id, state: 'open' | 'approved' | 'refused' | 'withdrawn' | 'expired',
-  createdAt: Instant, expiresAt: Instant, decidedBy: Id | null, decidedAt: Instant | null, version: number }
+  deletionRequests: 'anonymise' | 'erase-where-lawful' | 'review', retentionReasons: ReasonCode[] /* at most 16 */ }
+type GroupRecord = Meta & { groupId: Id, tenantId: Id | null /* null: the platform group */, kind: GroupKind, parentGroupId: Id | null, name: SafeName | null,
+  state: 'active' | 'restricted-recovery' | 'archived' | 'deleted', rules: GroupRules | null /* null: personal */ }
+type MembershipRecord = Meta & { membershipId: Id, identityId: Id, groupId: Id, tenantId: Id | null, kind: MembershipKind, state: MembershipState,
+  owner: boolean, foundingOwner: boolean, startsAt: Instant, endsAt: Instant | null, endedAt: Instant | null, endReason: EndReason | null, reasonCode: ReasonCode | null }
+type OwnerRecord = Meta & { assignmentId: Id, identityId: Id, target: { kind: 'group' | 'tenant', id: Id }, state: 'appointed' | 'withdrawn',
+  effectiveFrom: Instant, effectiveTo: Instant | null, evidenceRef: Ref | null }
+type InvitationRecord = Meta & { invitationId: Id, groupId: Id, kind: 'bound-principal' | 'registration', membershipKind: MembershipKind,
+  inviteeIdentityId: Id | null, invitedBy: Id, expiresAt: Instant, membershipStartsAt: Instant | null, membershipEndsAt: Instant | null,
+  state: 'issued' | 'accepted-pending' | 'accepted' | 'declined' | 'revoked' | 'expired' }  // never the token or its digest
+type JoinRequestRecord = Meta & { joinRequestId: Id, groupId: Id, identityId: Id, state: 'pending' | 'accepted' | 'refused' | 'withdrawn' | 'expired',
+  expiresAt: Instant, decisionRef: Ref | null }
+type ChangeRecord = Meta & { changeId: Id, operation: IdentityOperation, scope: Scope, requestDigest: string, expectedRevisions: Revisions, requesterId: Id,
+  input: object, evidenceRefs: Ref[], expiresAt: Instant, state: 'requested' | 'held' | 'applied' | 'rejected' | 'cancelled' | 'expired' }
+type ServiceIdentity = { identityId: Id, owningGroupId: Id, tenantId: Id, name: SafeName | null, state: 'active' | 'suspended' | 'closed',
+  groupIds: Id[], createdAt: Instant, stateChangedAt: Instant }
+type RecoveryCase = Meta & { caseId: Id, target: Ref, reason: ReasonCode, claimantRef: Ref | null, evidenceRefs: Ref[],
+  state: 'restricted' | 'reviewing' | 'disputed' | 'resolved' | 'refused' | 'closed', restrictedAt: Instant, reviewDueAt: Instant, outcomeRef: Ref | null }
+type Association = Meta & { associationId: Id, sourceIdentityId: Id, target: Id | Ref, kind: 'duplicate' | 'retired-alias' | 'guest-claim' | 'external-link',
+  evidenceRefs: Ref[], state: 'pending' | 'active' | 'revoked', linkedAt: Instant | null, revokedAt: Instant | null }
+type Hold = Meta & { holdId: Id, target: Ref, constraintRef: Ref, scope: Scope, state: 'held' | 'released', reviewAt: Instant }
+type Disposal = { subjectKind: 'group' | 'tenant', subjectId: Id, tenantId: Id, state: 'deferred' | 'due' | 'disposed' | 'retained',
+  deletedAt: Instant, dueAt: Instant | null, confirmedBy: string[], receiptRefs: Ref[] }
+type BreakGlassReview = Meta & { reviewId: Id, breakGlassIdentityId: Id, action: 'suspend-identity' | 'suspend-membership' | 'appoint-owner',
+  targetId: Id, reasonCode: ReasonCode, correlationId: CorrelationId, usedAt: Instant, state: 'open' | 'closed', reviewReceipt: Ref | null, closedAt: Instant | null }
+type ExportJob = Meta & { exportId: Id, target: Ref, format: 'json' | 'csv', state: 'accepted' | 'running' | 'ready' | 'cancelled' | 'failed' | 'expired',
+  expiresAt: Instant, resultDigest: string | null, coverage: 'complete' | 'partial' }
 ```
-
-A guest has `endsAt` and is never an owner. A personal group has no parent, name or settings. `tokenDigest` is SHA-256; the raw token is never returned in a record.
 
 ### Provisioning (Authentication)
 
@@ -198,499 +210,403 @@ A guest has `endsAt` and is never an owner. A personal group has no parent, name
 
 | Method | Input | Output |
 |---|---|---|
-| `reserve` | `{ requestId: Id, kind: 'person', homeTenantId?: Id, invitationToken?: string, correlationId }` (not both) | `{ identityId, state: 'pending', expiresAt }` |
-| `confirm` | `{ identityId, correlationId }` | `{ identityId, state: 'active', personalGroupId, homeTenantId }` |
-| `signInStatus` | `identityId` | `{ identityId, kind, state, signIn, passkeyOnly } \| null` |
+| `reserve` | `{ requestId: Id, kind: 'person', homeTenantId?: Id, invitationToken?: string, correlationId }` (not both) | `{ identityId: Id, state: 'pending', expiresAt: Instant }` |
+| `confirm` | `{ identityId, correlationId }` | `{ identityId, state: 'active', personalGroupId: Id, homeTenantId: Id }` |
+| `cancelReservation` | `{ identityId, requestId: Id, correlationId }` | `Receipt` |
+| `signInStatus` | `identityId: Id` | `{ identityId, kind, state: 'pending' \| 'active' \| 'paused' \| 'suspended' \| 'closure-pending' \| 'closed', signIn, passkeyOnly: boolean } \| null` |
 
-`reserve` is idempotent by `requestId`. `confirm` is called once the sign-in identifier is verified; it atomically creates the personal group and membership, and is idempotent. `signIn` is `allowed` (active), `resume-only` (paused), `cancel-closure-only` (closure-pending), `verification-only` (pending) or `refused`. Always a strong read. `passkeyOnly` is `true` for break-glass identities. Errors: `validation-failed`, `forbidden`, `conflict` (not pending, or window passed), `unavailable`.
+`reserve` is idempotent by `requestId` and takes the home tenant from a valid invitation or authorised onboarding, never a browser. Call `confirm` only after credential establishment succeeded: it atomically creates the personal group and membership, once. A cancelled or expired reservation refuses it. `signIn` is `allowed`, `resume-only` (paused), `cancel-closure-only`, `verification-only` (pending) or `refused`; always a strong read.
 
-**[v2]** `cancelReservation({ identityId, requestId, correlationId }) → Receipt` releases an unconfirmed reservation; a later `confirm` is refused.
+### Directory and governance facts (Authorisation and others)
 
-### Directory and governance facts (Authorisation)
+Server-only, for trusted composition. No route, and no call back into any capability.
 
 ```ts
 getIdentityDirectory(): {
   resolveActor(identityId: Id, options: Consistency): Promise<ActorContext | null>
   describeGroup(groupId: Id, options: Consistency): Promise<GroupDescription | null>
 }
-getIdentityAccessGovernance(): {
-  describeGroup(input: { groupId, identityId, correlationId }): Promise<GovernedGroup | null>
-  isOwner(input: { identityId, groupId }): Promise<boolean>
-  countOwners(input: { groupId, excluding: Id[] }): Promise<number>
+getIdentityAccessGovernance(): {   // always strong
+  describeGroup(input: { groupId: Id, identityId: Id, correlationId: CorrelationId }): Promise<GovernedGroup | null>
+  isOwner(input: { identityId: Id, groupId: Id }): Promise<boolean>
+  countOwners(input: { groupId: Id, excluding: Id[] }): Promise<number>
 }
-type GroupDescription = { groupId: Id, tenantId: Id, lineage: Id[] /* root first, ends with itself, 1–32 */, kind: GroupKind, state: GroupState }
-type ActorContext = { identityId: Id, kind: IdentityKind, identityState: Exclude<IdentityState, 'pending'>, personalGroup: GroupDescription | null,
-  memberships: { membershipId: Id, group: GroupDescription, kind: MembershipKind, state: Exclude<MembershipState, 'ended'>,
-    effectiveStatus: 'active' | 'paused' | 'suspended', owner: boolean, startsAt: Instant, endsAt: Instant | null }[], readAt: Instant }
-type GovernedGroup = { groupId: Id, tenantId: Id, kind: GroupKind, state: GroupState, parentGroupId: Id | null, rootGroupId: Id,
-  personalOfIdentityId: Id | null, approvals: GroupSettings['approvals'],
-  safetyPeriods: { publishedDelayHighHours: number, publishedDelayCriticalHours: number, approvalExpiryDays: number, recoveryHoldHours: number },
-  requester: { recoveryHoldUntil: Instant | null, controls: Id[] } }
+type GroupDescription = { groupId: Id, tenantId: Id | null, lineage: Id[] /* root first, ends with itself, 1–64 */, kind: GroupKind, state: 'active' | 'orphaned' | 'archived' }
+type ActorContext = { identityId: Id, kind: IdentityKind, identityState: 'active' | 'paused' | 'suspended' | 'closure-pending' | 'closed',
+  personalGroup: GroupDescription | null, memberships: ActorMembership[], readAt: Instant }
+type ActorMembership = { membershipId: Id, group: GroupDescription, kind: MembershipKind, state: 'active' | 'paused' | 'suspended',
+  effectiveStatus: 'active' | 'paused' | 'suspended', owner: boolean, startsAt: Instant, endsAt: Instant | null }
+type GovernedGroup = { groupId: Id, tenantId: Id | null, kind: GroupKind, state: 'active' | 'orphaned' | 'archived', parentGroupId: Id | null,
+  rootGroupId: Id, personalOfIdentityId: Id | null }
 ```
 
-`null` means unknown or pending. A source failure **rejects**; it never answers `null`, partial or stale data. Governance reads are always strong and decide nothing. Personal groups are never listed as memberships. Server-only: never expose over HTTP.
-
-**[v2]** adds revisioned reads for consumers that need commit guards, without changing the shapes above:
+Revisioned reads, for consumers that need commit guards. `context` is checked by `workloads.verify`; `scope` and ids must be exact and a batch holds at most 100:
 
 ```ts
-getIdentityStandingQuery(context).standing(principalId: Id, scope: Scope, options: Consistency): Promise<Result<{ principalId: Id, kind: IdentityKind,
-  standing: 'reserved' | 'active' | 'paused' | 'suspended' | 'closure-pending' | 'closed' | 'retired', restrictions: ReasonCode[] } | null>>
-getIdentityDirectoryQuery(context): {
-  group(groupId: Id, options): Promise<Result<(GroupDescription & { personalOf: Id | null, ownerIds: Id[] }) | null>>
-  tenant(tenantId: Id, options): Promise<Result<TenantDescription | null>>
-  memberships(query: { principalId: Id } & PageQuery, options): Promise<Result<ActorContext['memberships']>>
+getIdentityStandingQuery(context: unknown): {
+  standing(principalId: Id, scope: Scope, options: Consistency): Promise<Result<{ principalId: Id, kind: IdentityKind, standing: Standing, restrictions: ReasonCode[] } | null>>
 }
-getIdentityGovernanceFacts(context).appointment(input: { scope: Scope, principalId: Id }): Promise<Result<{ eligible: boolean, ownerCount: number }>>
-getIdentityAdmission(context): {
-  reserve(input: CommandIntent & { resource: Ref }): Promise<{ reservationId: Id, expiresAt: Instant }> // at most 5 s; no transfer or renewal
+getIdentityDirectoryQuery(context: unknown): {
+  group(groupId: Id, options: Consistency): Promise<Result<(GroupDescription & { personalOf: Id | null, ownerIds: Id[] }) | null>>
+  tenant(tenantId: Id, options: Consistency): Promise<Result<Pick<TenantRecord, 'tenantId' | 'parentTenantId' | 'name' | 'state' | 'jurisdiction' | 'dataRegion'> | null>>
+  memberships(query: { principalId: Id } & PageQuery, options: Consistency): Promise<Result<ActorMembership[]>>
+}
+getIdentityGovernanceFacts(context: unknown): {
+  appointment(input: { scope: Scope, principalId: Id }): Promise<Result<{ eligible: boolean, owner: boolean, ownerCount: number, restrictions: ReasonCode[] }>>
+}
+getIdentityAdmission(context: unknown): {
+  reserve(input: Intent & { resource: Ref }): Promise<{ reservationId: Id, expiresAt: Instant }>
   consume(input: { reservationId: Id, requestDigest: string }): Promise<Receipt>
   release(input: { reservationId: Id }): Promise<Receipt>
 }
-type Result<T> = { value: T, sourceRevision: string, observedAt: Instant, consistency: 'strong' | 'bounded', coverage: 'complete' | 'partial', nextCursor?: string }
-type PageQuery = { cursor?: string, limit?: number /* default 25, max 100 */ }
-type TenantDescription = { tenantId: Id, parentTenantId: Id | null, name: SafeName | null,
-  state: 'pending' | 'active' | 'restricted-recovery' | 'closing' | 'closed', jurisdiction: string, dataRegion: string }
 ```
 
-`context` is passed to `workloads.verify`. A source revision is opaque: compare for equality only. A reservation that is stale, competing or expired refuses with `reservation-conflict`; admission order across the suite is Identity, Authentication, Authorisation, then the resource owner.
-
-State names on version 1 reads: a `reserved` principal is `pending`; a `retired` one is `closed`; a `restricted-recovery` group is `orphaned`; a `restricted-recovery` tenant is `closing`; an unactivated tenant is not disclosed.
+`null` means unknown, pending or out of scope. A failure **rejects**; never `null`, partial or stale. Reads decide nothing. Personal groups are not listed as memberships. `sourceRevision` is opaque: compare for equality. A reservation lasts at most 5 seconds, is single use and cannot be renewed or moved; stale or competing ones are `reservation-conflict`. Across the suite reserve in the order Identity, Authentication, Authorisation, resource owner.
 
 ### Disclosure (Profile)
 
-`getIdentityDisclosureContext().describe(request, options: Consistency)`:
+`getIdentityDisclosureContext().describe(request: DisclosureRequest, options: Consistency): Promise<DisclosureContext>`
 
 ```ts
-type DisclosureRequest = { viewerId: Id, subjectIds: Id[] /* 1–200 */, groupId: Id | null }
+type DisclosureRequest = { viewerId: Id, subjectIds: Id[] /* 1–100 */, groupId: Id | null }
 type DisclosureContext = { viewerId: Id, groupId: Id | null, departurePolicy: DeparturePolicy | null, readAt: Instant,
   subjects: { subjectId: Id, relationship: 'self' | 'same-group' | 'former-member' | 'same-tenant' | 'none',
     standing: 'visible' | 'paused' | 'suspended' | 'closing' | 'gone',
     membershipInGroup: { kind: MembershipKind, state: MembershipState, endedAt: Instant | null } | null }[] }
 ```
 
-A viewer with no membership in effect in `groupId` learns nothing about it. Personal groups never relate two people. A failure rejects, and the consumer shows no name. Not for direct client use.
+A viewer with no membership in effect in `groupId` learns nothing about it. Personal groups never relate two people. On failure the consumer shows no name.
 
-### Group and membership management
+### Commands and queries
 
-`getIdentityGovernance()` (changes needing no approver; all take `subject` and `correlationId`):
+Every method takes `(authority: Authority, input)`. A method marked ✎ takes `Command<input>` and returns `Receipt`; others return `Result<output>`. A server caller obtains `Authority` from the same composition the routes use.
 
-| Method | Input | Output | Permission |
-|---|---|---|---|
-| `createGroup` | `{ parentGroupId, name }` | `{ groupId }`; the creator is founding owner | `identity.groups:create` |
-| `renameGroup` | `{ groupId, name }` | `void` | `identity.groups:rename` |
-| `pauseMembership`, `resumeMembership`, `leaveGroup` | `{ membershipId }` | `void` | own membership |
-| `actOnMember` | `{ membershipId, action: 'remove' \| 'suspend', reasonCode }` (not an owner, not oneself) | `void` | `identity.memberships:remove` / `:suspend` |
+| Factory.method | Input → output | Permission |
+|---|---|---|
+| `getIdentitySelf().me` | `{}` → `SelfView` | self |
+| `.pause` ✎, `.resume` ✎ | `{}` | self |
+| `.requestClosure` ✎ | `{ leaveGroupsOrphaned?: boolean }` | self |
+| `.cancelClosure` ✎ | `{}` | self |
+| `getIdentityGroups().list` | `{ tenantId?: Id, state?: GroupRecord['state'], kind?: GroupKind, namePrefix?: string } & PageQuery` → `GroupRecord[]` | `groups:view` |
+| `.get` | `{ groupId }` → `GroupView` | `groups:view` |
+| `.create` ✎ | `{ tenantId: Id, parentGroupId: Id \| null, name: SafeName, firstOwnerId?: Id }`; a root needs `firstOwnerId` | `groups:create`; `root-groups:create` |
+| `.rename` ✎ | `{ groupId, name }` | `groups:rename` |
+| `.reparent` ✎ | `{ groupId, parentGroupId: Id }` | `groups:reparent` |
+| `.archive` ✎, `.restore` ✎ | `{ groupId }` | `groups:archive` |
+| `.delete` ✎ | `{ groupId, dispositionRefs: Ref[] }` | `groups:delete` |
+| `.setRules` ✎ | `{ groupId, rules: GroupRules }` | `group-settings:manage` |
+| `getIdentityOwners().list` | `{ groupId } & PageQuery` → `OwnerRecord[]` | `groups:view` |
+| `.appoint` ✎, `.withdraw` ✎ | `{ groupId, identityId, evidenceRef?: Ref }` | `group-owners:manage` |
+| `getIdentityMemberships().list` | `{ groupId } & PageQuery` → `MembershipRecord[]` | `memberships:view` |
+| `.get` | `{ membershipId }` → `MembershipRecord` | `memberships:view` or self |
+| `.pause` ✎, `.resume` ✎, `.leave` ✎ | `{ membershipId }` | self |
+| `.suspend` ✎, `.restore` ✎ | `{ membershipId, reasonCode }` | `memberships:suspend` |
+| `.remove` ✎ | `{ membershipId, reasonCode }` | `memberships:remove` |
+| `.schedule` ✎ | `{ membershipId, startsAt: Instant, endsAt: Instant \| null }` | `memberships:schedule` |
+| `getIdentityInvitations().list` | `{ groupId, state?: InvitationRecord['state'] } & PageQuery` → `InvitationRecord[]` | `invitations:manage` |
+| `.status` | `{ invitationId }` → `{ status: InvitationRecord['state'] }` | verified recipient or `invitations:manage` |
+| `.revoke` ✎ | `{ invitationId, reasonCode }` | `invitations:manage` |
+| `.decideAcceptance` ✎ | `{ invitationId, decision: 'confirm' \| 'refuse' }` | `invitations:manage` |
+| `getIdentityJoinRequests().list` | `{ groupId, state?: JoinRequestRecord['state'] } & PageQuery` → `JoinRequestRecord[]` | `join-requests:decide` |
+| `.join` ✎ | `{ groupId }` | own admission |
+| `.withdraw` ✎ | `{ joinRequestId }` | self |
+| `.decide` ✎ | `{ joinRequestId, decision: 'accept' \| 'refuse' }` | `join-requests:decide` |
+| `getIdentityTenants().list` | `{ state?: TenantRecord['state'], namePrefix?: string } & PageQuery` → `TenantRecord[]` | `tenants:view` |
+| `.get` | `{ tenantId }` → `{ tenant: TenantRecord, lineage: Id[] }` | `tenants:view` |
+| `.listOwners` | `{ tenantId } & PageQuery` → `OwnerRecord[]` | `tenants:view` |
+| `.request` ✎ | `{ name, parentTenantId: Id \| null, jurisdiction, dataRegion, ownerIdentityId: Id, requestRef: Ref, evidenceRefs: Ref[] }` | `tenants:manage` |
+| `.reparent` ✎ | `{ tenantId, parentTenantId: Id \| null, mandateRefs: Ref[] }` | `tenants:manage` |
+| `.transferOwner` ✎ | `{ tenantId, add: Id[], remove: Id[], mandateRefs: Ref[] }` | `tenant-owners:manage` |
+| `.restrict` ✎, `.restore` ✎ | `{ tenantId, reasonCode, evidenceRefs: Ref[] }` | `tenants:manage` |
+| `.requestClosure` ✎ | `{ tenantId, reasonCode, closureDueAt?: Instant }` | `tenants:close` |
+| `.cancelClosure` ✎ | `{ tenantId }` | `tenants:close` |
+| `getIdentityPrincipals().suspend` ✎, `.restore` ✎ | `{ identityId, reasonCode, evidenceRefs: Ref[] }` | `identities:suspend` (installation scope) |
+| `getIdentityServiceAccounts().list` | `{ groupId } & PageQuery` → `ServiceIdentity[]` | `service-identities:view` |
+| `.get` | `{ identityId }` → `ServiceIdentity` | `service-identities:view` |
+| `.create` ✎ | `{ groupId, name, purpose: ReasonCode }` | `service-identities:create` |
+| `.rename` ✎, `.restrict` ✎, `.retire` ✎ | `{ identityId, name }` or `{ identityId, reasonCode }` | `service-identities:manage` |
+| `.transferCustody` ✎ | `{ identityId, fromGroupId, toGroupId, impactRefs: Ref[] }` | `service-identities:manage` |
+| `.admit` ✎ | `{ identityId, groupId, startsAt?: Instant, endsAt?: Instant }` | `service-identities:admit` |
+| `.leave` ✎ | `{ identityId, groupId }` | `service-identities:manage` |
+| `getIdentityChanges().request` ✎ | `{ operation, scope, input: object, expectedRevisions, expiresAt?: Instant }` | the permission of `operation` |
+| `.get`, `.list` | `{ changeId }` → `ChangeRecord`; `{ scope } & PageQuery` → `ChangeRecord[]` | requester or `changes:view` |
+| `.cancel` ✎ | `{ changeId }` | requester |
+| `.execute` ✎ | `{ changeId, requestDigest }` | the permission of the recorded operation |
+| `.object` ✎ | `{ changeId, reasonCode, evidenceRef: Ref }` | affected claimant or `changes:review` |
+| `getIdentityRecovery().open` ✎ | `{ target: Ref, reason, claimantRef?: Ref, evidenceRefs: Ref[] }` | `recovery:request` |
+| `.get`, `.list` | `{ caseId }` → `RecoveryCase`; `{ scope } & PageQuery` → `RecoveryCase[]` | `recovery:view` |
+| `.resolve` ✎ | `{ caseId, outcome: 'resolved' \| 'refused' \| 'closed', ownerIdentityId?: Id, outcomeRef: Ref }` | `orphaned-groups:recover` or `tenant-owners:manage` |
+| `getIdentityAssociations().request` ✎ | `{ sourceIdentityId, target: Id \| Ref, kind, evidenceRefs: Ref[] }` | self or `associations:manage` |
+| `.get` | `{ associationId }` → `Association` | self or `associations:manage` |
+| `.resolve` ✎, `.revoke` ✎ | `{ associationId, outcomeRefs: Ref[] }`; `{ associationId, reasonCode }` | self or `associations:manage` |
+| `getIdentityHolds().place` ✎ | `{ target: Ref, constraintRef: Ref, reviewAt: Instant }` | `legal-holds:manage` |
+| `.release` ✎ | `{ holdId, constraintRef: Ref }` | `legal-holds:manage` |
+| `.disposition` | `{ dispositionId }` → `Disposal` | `dispositions:view` |
+| `getIdentityBreakGlass().act` ✎ | `{ action: BreakGlassReview['action'], targetId: Id, reasonCode }` | emergency authority |
+| `.closeReview` ✎ | `{ reviewId, reviewReceipt: Ref }` | `break-glass-reviews:close` |
+| `getIdentityExports().exportSelf` ✎ | `{ format: 'json' \| 'csv' }` | self with step-up |
+| `.exportTenant` ✎ | `{ tenantId, format }` | `tenants:export` |
+| `.status` | `{ exportId }` → `ExportJob` | original authority or self |
+| `.content` | `{ exportId }` → `{ stream: ReadableStream<Uint8Array>, digest: string }` | original authority, rechecked |
+| `.cancel` ✎ | `{ exportId }` | original authority or self |
+| `getIdentityOperations().status` | `{ requestId }` → `Receipt` | original authority or self |
+| `.summary` | `{ scope, from: Instant, to: Instant }` → `{ counts: Record<string, number \| 'suppressed'> }` | `reports:view` |
+| `.health` | `{}` → `{ state: Readiness, checkedAt: Instant, overdue: number, oldestPendingSeconds: number }` | `operations:manage` |
+| `.replay` ✎, `.retry` ✎ | `{ scope, ids: Id[] /* 1–100 */, reasonCode }` | `operations:manage` |
 
-`getIdentityLifecycle()` (the person's own):
+```ts
+type SelfView = { identity: IdentityRecord, actor: ActorContext, groupNames: { groupId: Id, name: SafeName }[],
+  formerGroupNames: { groupId: Id, name: SafeName }[], lastOwnerOf: Id[] }
+type GroupView = { group: GroupRecord, lineage: Id[], memberCount: number, ownerCount: number }
+type Readiness = 'ready' | 'restricted' | 'degraded' | 'unavailable' | 'unknown'
+```
 
-| Method | Output |
-|---|---|
-| `lastOwnerOf({ subject })` | `Id[]` |
-| `pauseIdentity({ subject, correlationId })` | `{ state: 'paused', orphanedGroupIds: Id[] }` |
-| `resumeIdentity(…)` | `{ state: 'active' }` |
-| `requestClosure({ subject, leaveGroupsOrphaned?, correlationId })` | `{ state: 'closure-pending', closesAt }`; `conflict` `last-owner` without the flag |
-| `cancelClosure(…)` | `{ state }`, the previous state |
+`IdentityOperation` is the closed union of `<factory>.<method>` names above and below (for example `groups.create`), exported as `IDENTITY_OPERATIONS`.
 
-### Joining
+### Admission by token
 
-`getIdentityJoining()` (all take `subject` and `correlationId`):
+`getIdentityJoining()` (inputs include `subject: IdentitySubject` and `correlationId`):
 
 | Method | Input | Output |
 |---|---|---|
-| `invite` | `{ groupId, kind, inviteeIdentityId?, membershipStartsAt?, membershipEndsAt? }` | `{ invitationId, token, expiresAt, requiresConfirmation }`; the token is returned once |
+| `invite` | `{ groupId, kind: MembershipKind, inviteeIdentityId?: Id, membershipStartsAt?: Instant, membershipEndsAt?: Instant, delivery?: { audienceRef: Ref }, authority: Authority }` | `{ invitationId: Id, token?: string, expiresAt: Instant, requiresConfirmation: boolean }` |
 | `accept`, `decline` | `{ token }` (43 base64url characters) | always `{ status: 'accepted' }` when well formed and within limits |
-| `revoke` | `{ invitationId }` | `InvitationRecord` |
-| `decideAcceptance` | `{ invitationId, decision: 'confirm' \| 'refuse' }` | `InvitationRecord` |
-| `listInvitations` | `{ groupId, limit? /* ≤500 */ }` | `InvitationRecord[]` |
-| `requestToJoin` | `{ groupId }` | `{ outcome: 'joined' \| 'requested', joinRequestId: Id \| null }` |
-| `withdrawJoinRequest` | `{ joinRequestId }` | `JoinRequestRecord` |
-| `decideJoinRequest` | `{ joinRequestId, decision: 'approve' \| 'refuse' }` | `JoinRequestRecord` |
-| `listJoinRequests` | `{ groupId }` | `JoinRequestRecord[]` |
 
-Invitations are single use. Nobody accepts their own unbound invitation, confirms their own acceptance or decides their own request. An unbound guest invitation waits for confirmation by default. Open joining and join requests are limited to people already in the group's tenant.
+Without `delivery`, `token` is returned once and the caller delivers it in a link fragment (`…/invitations/accept#token=…`). With it, the secret is sealed, handed to `invitationDelivery`, erased after handoff, revocation or expiry, and not returned. Identity never holds an address. Invitations are single use. Nobody accepts their own unbound invitation, confirms their own acceptance or decides their own request. An unbound guest invitation waits for another manager's confirmation. Refusing confirmation revokes. Open joining and join requests are limited to people already in the tenant.
 
-**The host delivers the token.** On version 1 the host calls `invite` server-side and sends the token in a link fragment (`…/invitations/accept#token=…`). Identity never receives the address.
+### Service custody and interoperability
 
-**[v2]** `invite` may instead take `delivery: { audienceRef: Ref }`: the token is sealed, handed to `invitationDelivery` by `dispatchInvitation`, erased after handoff or revocation, and not returned. `invitationStatus({ invitationId | receiptRef })` returns `{ status: 'issued' | 'accepted-pending' | 'accepted' | 'declined' | 'revoked' | 'expired' }` to the verified recipient or an invitation manager.
-
-### Governance and evidence
-
-**Version 1, deprecated in version 2.** `getIdentityApprovals()`:
-
-| Method | Input (plus `subject`) | Output |
-|---|---|---|
-| `request` | `{ request: GovernanceRequest, correlationId }` | `PendingChange` |
-| `decide` | `{ changeId, changeDigest, decision: 'approve' \| 'reject', correlationId }` | `PendingChange` |
-| `cancel`, `object` | `{ changeId, correlationId }` | `PendingChange` |
-| `getPendingChange` | `{ changeId }` | `PendingChange` |
-
-```ts
-type GovernanceRequest = { type: RequestableChangeType, target: /* by type, below */, justification: { reasonCode: ReasonCode, reference: string | null } }
-type PendingChange = { changeId: Id, type: string, tenantId: Id, groupId: Id | null, requesterId: Id, beneficiaryId: Id | null, risk: RiskLevel,
-  justification: GovernanceRequest['justification'], target: object, createdId: Id | null, requiredApprovals: 0 | 1 | 2,
-  route: 'approvers' | 'parent-owner' | 'tenant-owner' | 'published-delay' | 'platform-operator' | 'none',
-  approvals: { approverId: Id, decision: 'approve' | 'reject' | 'object', decidedAt: Instant, changeDigest: string,
-    assurance: IdentitySubject['assurance'] & { authenticatedAt: Instant } }[],
-  changeDigest: string, delayEndsAt: Instant | null, expiresAt: Instant | null,
-  state: 'awaiting-approval' | 'delayed' | 'applied' | 'rejected' | 'expired' | 'cancelled', correlationId: CorrelationId,
-  createdAt: Instant, decidedAt: Instant | null, version: number }
-```
-
-| Change type | `target` |
+| Function | Input → output |
 |---|---|
-| `group.create-root` | `{ tenantId, name, firstOwnerId }` |
-| `group.reparent` | `{ groupId, parentGroupId }` |
-| `group.archive`, `group.delete` | `{ groupId }` |
-| `group.change-settings` | `{ groupId, settings }` (without `approvals`) |
-| `group.change-approvals` | `{ groupId, approvals }` |
-| `group.change-safety-periods` | `{ groupId, safetyPeriods }` |
-| `group.add-owner`, `.remove-owner`, `.suspend-owner`, `.appoint-owner`, `membership.reinstate` | `{ membershipId }` |
-| `membership.schedule` | `{ membershipId, startsAt, endsAt }` |
-| `identity.suspend`, `.reinstate`, `service-identity.suspend`, `.reinstate`, `.close` | `{ identityId }` |
-| `service-identity.create` | `{ groupId, name }` |
-| `service-identity.join` | `{ identityId, groupId }` |
-| `tenant.close`, `tenant.cancel-closing` | `{ tenantId }` |
-| `legal-hold.place` | `{ subjectKind: 'group' \| 'tenant', subjectId, endsAt }` |
-| `legal-hold.release` | `{ holdId }` |
+| `getIdentityServiceIdentities().mayManageCredentials` | `{ subject, identityId, correlationId }` → `boolean` (a custody fact, not an access decision) |
+| `.get` | `{ subject, identityId, correlationId }` → `ServiceIdentity`; rejects `forbidden` |
+| `.describe` | `identityId` → `{ identityId, owningGroupId, ownerIds: Id[] } \| null` |
+| `getIdentityScimStructure().user` / `.group` | `{ identityId, tenantId }` / `{ groupId }` → structural SCIM 2.0 `id`, `externalId`, `active`, `displayName`, `members`, `meta`; `null` if none. No name or address |
 
-Built-in approval rules: no self-grant outside one's own personal group; an approver is never the requester, beneficiary or a service identity the requester controls, approves the exact digest once, and needs the risk's step-up; `high` and `critical` need one approver (groups may raise, never lower); with no eligible approver a published delay applies; a change awaiting approval expires; `critical` changes wait out a recovery hold; every rule is checked again when the change applies.
+### Trusted operations
 
-Safety periods (`publishedDelayHighHours`, `publishedDelayCriticalHours`, `approvalExpiryDays`, `orphanRecoveryDelayDays`, `recoveryHoldHours`, `closureGraceDays`, `tenantClosingNoticeDays`) are set by the policy, then changed by `group.change-safety-periods`: the platform group within the hard bounds (less safe needs a reference); root groups and groups only safer; the last two by the platform only. A less safe value waits out the old one.
+Server-only; never routes. `recordIdentityCredentialRecovery`, `recordIdentityDisposal`, `getIdentityDisposal`, `identityLegalHoldCovers`, `exportIdentityData`, `runIdentityMaintenance`, `relayIdentityOutbox` and `getIdentityTasks` take exactly the input shown, so trusted composition binds them directly. Every other function takes `(context: unknown, input)` and is verified by `workloads.verify`.
 
-**[v2] evidence mode.** When `procedure` is supplied, the built-in approval routes, delays and safety periods do not apply. Every operation in the next section runs as a direct guarded command. `request` records intent only; `decide` and `object` refuse with `procedure-required` (HTTP `conflict`); `executeChange({ changeId, changeDigest })` applies an intent once its disposition permits. `cancel` still works. Changes pending at the switch are re-evaluated and none applies without evidence. Without `procedure`, version 1 behaviour is unchanged.
-
-### **[v2]** commands and queries
-
-Commands take `{ requestId: string, expected?: Revisions, correlationId }` plus the fields shown, and return a `Receipt`. Queries return `Result<T>`.
-
-```ts
-type Receipt = { requestId: string, status: 'applied' | 'accepted' | 'held' | 'rejected' | 'cancelled' | 'uncertain',
-  resourceRef?: Ref, revision?: number, effectiveAt?: Instant, reason?: ReasonCode, operationStatusRef?: string }
-```
-
-`applied` means committed here only. `accepted` and `held` are stored intent, not effect. `uncertain` is resolved with `operationStatus(requestId)`, never by retrying under a new key. The same `requestId` with the same content returns the same receipt; different content is `idempotency-conflict`.
-
-| Factory and methods | Fields | Permission |
-|---|---|---|
-| `getIdentityGroups()`: `list`, `get` | scope, state, kind, name prefix, `PageQuery` | `groups:view` |
-| — `create`, `reparent`, `archive`, `restore`, `delete`, `setRules` | tenant, parent, name; `parentGroupId`; disposition receipts; `admissionMode: 'closed' \| 'invitation' \| 'request' \| 'open'`, pause, departure and guest rules | `groups:create` or `root-groups:create`; `groups:reparent`; `groups:archive`; `groups:archive`; `groups:delete`; `group-settings:manage` |
-| `getIdentityOwners()`: `list`, `appoint`, `withdraw` | `groupId`, `principalId`, evidence reference | `groups:view`; `group-owners:manage` |
-| `getIdentityMemberships()`: `get`, `restore`, `schedule` | `membershipId`; `startsAt`, `endsAt` | `memberships:view`; `memberships:suspend`; `memberships:schedule` |
-| `getIdentityTenants()`: `list`, `get`, `listOwners` | filters; `tenantId` | `tenants:view` |
-| — `request`, `reparent`, `restrict`, `restore` | name, `parentTenantId`, jurisdiction, region, owner reference, onboarding evidence; reason | `tenants:manage` |
-| — `transferOwner` | owners added and removed, mandate evidence | `tenant-owners:manage` |
-| — `requestClosure`, `cancelClosure` | reason, dependency receipts | `tenants:close` |
-| `getIdentityPrincipals()`: `suspend`, `restore` | `principalId`, reason, evidence | `identities:suspend` |
-| `getIdentityServiceAccounts()`: `create`, `restrict`, `retire`, `transferCustody`, `admit` | group, name, purpose; `identityId`; old and new group; target group and dates | `service-identities:create`, `:manage`, `:manage`, `:manage`, `:admit` |
-| `getIdentityRecovery()`: `open`, `get`, `list`, `resolve` | scope, reason, claimant and evidence references; disposition | `recovery:request`; `recovery:view`; `recovery:view`; `orphaned-groups:recover` or `tenant-owners:manage` |
-| `getIdentityAssociations()`: `request`, `get`, `resolve`, `revoke` | source, target, `kind: 'duplicate' \| 'retired-alias' \| 'guest-claim' \| 'external-link'`, evidence | own principal or `associations:manage` |
-| `getIdentityHolds()`: `place`, `release`, `disposition` | target, constraint reference, review date | `legal-holds:manage`; `dispositions:view` |
-| `getIdentityExports()`: `exportSelf`, `exportTenant`, `status`, `content`, `cancel` | scope, `format: 'json' \| 'csv'` | own principal with step-up; `tenants:export`; original authority |
-| `getIdentityOperations()`: `status`, `summary`, `health`, `replay`, `retry` | `requestId`; scope, interval; retained event or request identifiers | original authority; `reports:view`; `operations:manage` |
-
-`delete` needs an archived group with no undeleted child, no unresolved hold and required disposal receipts. Ordinary owner removal never removes the last owner (`owner-floor`); forced loss restricts the group or tenant and opens a recovery case, reviewed within 7 days. A tenant activates only with a verified human owner and its prerequisites. A retired principal is never reactivated and no identifier is reused. Matching names or addresses never establish that two principals are one.
-
-Trusted server-only operations (workload-verified; never endpoints):
-
-| Operation | Use |
+| Function | Input → output |
 |---|---|
-| `activateTenant`, `finaliseTenantClosure` | Complete onboarding or closure from source receipts |
-| `recordCredentialRecovery`, `provisionEmergencyIdentity` | Version 1 names remain below |
-| `correctIdentityFact` | Approved correction; history is kept |
-| `reconcileAssociation`, `finaliseClosure` | Record other owners' receipts |
-| `dispatchInvitation` | Hand a sealed invitation secret to delivery |
-| `exportIdentityPart`, `importIdentityPart` | Rights or migration. Import dry-runs by default, never overwrites a live conflict and grants nothing |
-| `getIdentityReadiness`, `getIdentitySourceReport`, `getIdentitySourceEvents` | `ready \| restricted \| degraded \| unavailable \| unknown`; scoped counts (cohorts under 5 suppressed); retained events |
+| `provisionIdentityTenant` | `Command<{ jurisdiction, dataRegion, name, ownerIdentityId: Id, requestRef: Ref, evidenceRefs: Ref[] }>` → `{ tenantId: Id }`, state `pending` |
+| `bootstrapIdentityRootGroup` | `Command<{ tenantId, name, firstOwnerId: Id }>` → `{ groupId: Id }` |
+| `activateIdentityTenant`, `finaliseIdentityTenantClosure` | `Command<{ tenantId, receiptRefs: Ref[] }>` → `Receipt` |
+| `provisionIdentityBreakGlass` | `Command<{ homeTenantId, evidenceRefs: Ref[] }>` → `{ identityId: Id }` |
+| `recordIdentityCredentialRecovery` | `{ identityId, recoveredAt: Instant, correlationId }` → `{ recorded: boolean }` |
+| `recordIdentityDisposal` | `{ subject, member: string, eventId: Id, correlationId }` → `{ recorded: boolean }` |
+| `getIdentityDisposal` | `{ kind: 'group' \| 'tenant', id: Id }` → `Disposal \| null` |
+| `identityLegalHoldCovers` | `{ kind: 'group' \| 'tenant', id: Id }` → `boolean` |
+| `correctIdentityFact` | `Command<{ record: Ref, field: string, value: string \| null, evidenceRefs: Ref[] }>` → `Receipt`; history is kept |
+| `reconcileIdentityAssociation`, `finaliseIdentityClosure` | `Command<{ target: Ref, receiptRefs: Ref[] }>` → `Receipt` |
+| `dispatchIdentityInvitation` | `{ invitationId, deliveryId: Id }` → `{ receipt: string }` |
+| `exportIdentityData` | `{ identityId, correlationId }` → `IdentityExport \| null` |
+| `exportIdentityPart`, `importIdentityPart` | `{ scope, format: 'json' }` → `ExportJob`; `Command<{ manifest: Uint8Array, dryRun: boolean /* default true */ }>` → per-record `accept \| reject \| hold` |
+| `getIdentityReadiness`, `getIdentitySourceReport`, `getIdentitySourceEvents` | `{}` → `Readiness`; `{ scope, from, to }` → counts; `{ scope } & PageQuery` → `Result<IdentityEvent[]>` |
+| `runIdentityMaintenance`, `relayIdentityOutbox`, `getIdentityTasks` | `{}`; `{ limit?: number }` → `{ published: number, failed: number }`; `{ name, every, run }[]` |
 
-Exports are versioned UTF-8 JSON with manifest, scope, redactions, coverage and digest; CSV is for tabular reports and neutralises formula-leading cells. They are encrypted, expire, recheck authority at retrieval and contain no token or credential.
+`IdentityExport = { identity: IdentityRecord, externalIds: { tenantId: Id, identityId: Id, externalId: string }[], memberships: MembershipRecord[], exportedAt: Instant, correlationId }`. Exports are versioned UTF-8 JSON (manifest, scope, schema revision, records, redactions, holds, coverage, digest); CSV is for tabular data and neutralises formula-leading cells. They are encrypted, expire and contain no token or credential. Import never overwrites a live conflict and grants nothing.
 
-### Server functions available today
+### Behaviour
 
-| Function | Purpose |
-|---|---|
-| `migrateIdentityDatabase({ pool, runtimeRole, schema? }) → string[]` | Operator: apply migrations (privileged pool) |
-| `provisionIdentityTenant({ pool, schema?, jurisdiction, dataRegion, externalId?, correlationId }) → { tenantId }` | Operator: create a tenant |
-| `bootstrapIdentityRootGroup({ pool, schema?, tenantId, name, firstOwnerId, correlationId }) → { groupId }` | Operator: the tenant's first root group only |
-| `provisionIdentityBreakGlass({ pool, schema?, homeTenantId, correlationId }) → { identityId }` | Operator: emergency account |
-| `getIdentityBreakGlass()`: `act({ subject, action, targetId, reasonCode, correlationId })`, `closeReview({ subject, reviewId, outcome, closerHeldPasskey, correlationId })` → `BreakGlassReview` | Emergency actions |
-| `recordIdentityCredentialRecovery({ identityId, recoveredAt, correlationId }) → { recorded }` | Authentication recovered a credential |
-| `getIdentityQueries()`: `self`, `group`, `members`, `changes` | Administration reads (*HTTP routes*) |
-| `getIdentityServiceIdentities()`: `list`, `get`, `rename`, `leave`, `mayManageCredentials` (`→ boolean`), `describe` (`→ { identityId, owningGroupId, ownerIds } \| null`) | Service identities |
-| `getIdentityScimStructure()`: `user({ identityId, tenantId })`, `group({ groupId })` | Structural SCIM 2.0 `id`, `externalId`, `active`, `displayName`, `members`, `meta`; `null` if none. No name or address |
-| `identityLegalHoldCovers({ kind: 'group' \| 'tenant', id }) → boolean` | Other owners' retention |
-| `recordIdentityDisposal({ subject, member, eventId, correlationId }) → { recorded }`, `getIdentityDisposal({ kind, id }) → Disposal \| null` | Disposal confirmations |
-| `exportIdentityData({ identityId, correlationId }) → IdentityExport \| null` | Verified access request |
-| `exportIdentityTenantData({ subject, tenantId, correlationId }) → TenantGovernanceExport` | A closing tenant's governance records, for a root-group owner |
-| `runIdentityMaintenance()`, `relayIdentityOutbox({ limit? }) → { published, failed }`, `getIdentityTasks()` | Scheduled work |
-
-```ts
-type ServiceIdentity = { identityId: Id, owningGroupId: Id, tenantId: Id, name: SafeName | null, state: 'active' | 'suspended' | 'closed',
-  groupIds: Id[], createdAt: Instant, stateChangedAt: Instant }
-type BreakGlassReview = { reviewId: Id, breakGlassIdentityId: Id, action: 'suspend-identity' | 'suspend-membership' | 'appoint-owner', targetId: Id,
-  tenantId: Id | null, reasonCode: ReasonCode, correlationId: CorrelationId, usedAt: Instant, state: 'open' | 'closed',
-  closedBy: Id | null, closedAt: Instant | null, outcome: ReasonCode | null, version: number }
-type IdentityExport = { identity: IdentityRecord, externalIds: { tenantId: Id, identityId: Id, externalId: string }[],
-  memberships: MembershipRecord[], exportedAt: Instant, correlationId: CorrelationId }
-type Disposal = { subjectKind: 'group' | 'tenant', subjectId: Id, tenantId: Id, state: 'deferred' | 'due', deletedAt: Instant,
-  dueAt: Instant | null, confirmedBy: string[], escalatedAt: Instant | null }
-```
-
-`TenantGovernanceExport` is `tenantExportSchema` in `./contracts`: the tenant, its standard groups, memberships and decided changes, as identifiers, codes, dates and group names.
-
-A break-glass account takes only its three actions, with phishing-resistant AAL2 within 5 minutes (15 on version 1), effective at once, each alerting and opening a review another person closes. **[v2]** an account is spent after one use until Authentication confirms passkey rotation.
+- **Registration.** A person is `reserved` (read as `pending`) until confirmed; confirmation creates the personal group, membership and ownership atomically. Service and emergency identities are commissioned separately.
+- **Self.** Pause is always available and ends access; resume needs fresh proof and restores no removed role, revoked credential or expired membership. Closure restricts at once, never blocks on a last owner (the group or tenant is restricted and a case opened) and can be cancelled before disposal. Nobody acts inside another's personal group or impersonates.
+- **Groups and tenants.** One parent, same scope, no cycles; parentage grants nothing. A group and tenant always keep an eligible human owner; ordinary removal of the last is `owner-floor`, forced loss restricts and opens a case reviewed within 7 days, with no automatic appointment. Delete needs an archived group, no undeleted child, no hold and required receipts. A tenant activates only with a verified human owner and its prerequisites. `dataRegion` changes only through verified residency migration.
+- **Membership.** Direct and explicit; grants no role. Effective only inside `[startsAt, endsAt)`, checked on every strong read. A paused member is hidden from ordinary members. Leaving, removal and expiry are permanent. The personal membership cannot be changed on its own.
+- **Guests** have a required end, default 90 days, are never owners and are renewed only before expiry.
+- **Service identities** have one owning group, join only groups of that tenant, are never guests or owners, and retirement is irreversible.
+- **Associations.** Matching names or addresses never join two principals. Consolidation waits for each domain owner's receipts, keeps the survivor's personal group and retires the other. No identifier is reused.
+- **Emergency accounts** use offline passkeys only and may only suspend an identity or membership, or appoint an owner to an orphaned group. The action takes effect at once, alerts platform operators and affected owners, opens a review, and spends the account until Authentication confirms passkey rotation.
+- **Change requests** record intent only: no stages, votes, separation of duties or waiting periods. Procedure happens outside; `execute` applies the exact recorded digest once, with current evidence. An objection restricts or refers; it decides nothing.
+- **Effects.** One transaction holds state, receipt, evidence intent and outbox. Restrictions apply on commit. No effect commits after its authority or reservation expires.
 
 ### Scheduled work
 
-`getIdentityTasks()` returns `{ name, every, run }[]`: `identity:maintenance` (`*/5 * * * *`; expiry, lapsed memberships, closure, disposal, retention) and `identity:outbox` (`* * * * *`). `every` is a five-field cron expression. The host's scheduler runs them; importing the layer schedules nothing. Both are safe to repeat. **[v2]** adds expiry and reconciliation every minute, batches of at most 100 with leases of at most 60 seconds, and retry from 5 seconds to 15 minutes with an alert after 10 failures; nothing pending is abandoned.
+`getIdentityTasks()`: `identity:expiry` and `identity:outbox` every minute, `identity:retention` every five minutes. The host's scheduler runs them. All are idempotent, work in batches of at most 100 with leases of at most 60 seconds, retry from 5 seconds to 15 minutes with jitter, alert after 10 failures and never abandon pending work.
 
-### Typed client
+### Retention
 
-`useIdentity()` mirrors the HTTP routes. It decides nothing. Calls reject with the HTTP error body.
+Unconfirmed reservations and invitation digests go on expiry or use, remaining metadata within 30 days; join requests and receipts 90 days after their terminal state; closed records and ended-membership detail are reviewed at 90 days and removed or pseudonymised within 365 unless a lawful reason or live disclosure rule needs them; delivered event payloads 30 days; exports 24 hours. Holds stop disposal, never restore access and never expire into deletion. A restored backup stays restricted until revocations, holds, retired identifiers, reservations and outbox are reconciled.
 
-| Method | Returns |
+### HTTP routes and client
+
+Rooted at `/api/identity` (`IDENTITY_API_PREFIX`). Strict JSON of at most 64 KiB; fields are the method's input. Commands carry `requestId` and `expected` in the body; `x-correlation-id` may carry a UUID. 200 for reads and applied commands, 201 for creation, 202 for `accepted` or `held`, 503 with a status reference for `uncertain`. `no-store`, same-origin only; no unauthenticated lookup.
+
+| Method and path | Operation |
 |---|---|
-| `me()` | `SelfView` |
-| `pauseIdentity()`, `resumeIdentity()`, `requestClosure(leaveGroupsOrphaned = false)`, `cancelClosure()` | as `getIdentityLifecycle()` |
-| `group(groupId)`, `createGroup(parentGroupId, name)`, `renameGroup(groupId, name)` | `GroupView`, `{ groupId }`, `{ groupId, status: 'renamed' }` |
-| `members(groupId, after?)`, `changes(groupId)` | `GroupMembersPage`, `PendingChange[]` |
-| `pauseMembership(id)`, `resumeMembership(id)`, `leaveGroup(id)`, `suspendMember(id, reasonCode)`, `removeMember(id, reasonCode)` | `{ membershipId, status }` |
-| `invitations(groupId)`, `revokeInvitation(id)`, `decideAcceptance(id, decision)` | `InvitationRecord[]`, `InvitationRecord` |
-| `acceptInvitation(token)`, `declineInvitation(token)` | `{ status: 'accepted' }` |
-| `joinGroup(groupId)`, `joinRequests(groupId)`, `withdrawJoinRequest(id)`, `decideJoinRequest(id, decision)` | as `getIdentityJoining()` |
-| `requestChange(change)`, `change(id)`, `decideChange(change, decision)`, `cancelChange(id)`, `objectToChange(id)` | `PendingChange` |
-| `serviceIdentities(groupId)`, `serviceIdentity(id)`, `renameServiceIdentity(id, name)`, `serviceIdentityLeave(id, groupId)` | list, `ServiceIdentity` |
-| `breakGlass(action, targetId, reasonCode)` | `BreakGlassReview` |
+| `GET /me`; `POST /me/pause`, `/me/resume`; `POST`, `DELETE /me/closure`; `POST /me/export` | `self.*`, `exports.exportSelf` |
+| `GET`, `POST /groups`; `GET`, `PATCH`, `DELETE /groups/:groupId`; `POST /groups/:groupId/reparent`, `/archive`, `/restore`; `PUT /groups/:groupId/settings` | `groups.*` |
+| `GET`, `POST /groups/:groupId/owners`; `DELETE /groups/:groupId/owners/:ownerId` | `owners.*` |
+| `GET /groups/:groupId/members`; `GET /memberships/:id`; `POST /memberships/:id/pause`, `/resume`, `/leave`, `/suspend`, `/restore`, `/remove`; `PUT /memberships/:id/dates` | `memberships.*` |
+| `GET`, `POST /groups/:groupId/invitations` (`POST` needs `delivery`); `POST /invitations/accept`, `/decline`; `GET /invitations/:id/status`; `POST /invitations/:id/revoke`, `/decision` | `invitations.*`, `joining.*` |
+| `POST /groups/:groupId/join`; `GET /groups/:groupId/join-requests`; `POST /join-requests/:id/withdraw`, `/decision` | `joinRequests.*` |
+| `GET /tenants`, `/tenants/:tenantId`, `/tenants/:tenantId/owners`; `POST /tenants/requests`; `POST /tenants/:tenantId/reparent`, `/owners/transfer`, `/restrict`, `/restore`, `/closure`, `/export`; `DELETE /tenants/:tenantId/closure` | `tenants.*`, `exports.exportTenant` |
+| `POST /principals/:id/suspend`, `/restore` | `principals.*` |
+| `GET`, `POST /groups/:groupId/service-identities`; `GET`, `PATCH /service-identities/:id`; `POST /service-identities/:id/restrict`, `/retire`, `/custody`, `/memberships`; `DELETE /service-identities/:id/memberships/:groupId` | `serviceAccounts.*` |
+| `POST /changes`; `GET /changes/:id`; `GET /groups/:groupId/changes`; `POST /changes/:id/cancel`, `/execute`, `/objection` | `changes.*` |
+| `POST`, `GET /recovery`; `GET /recovery/:caseId`; `POST /recovery/:caseId/resolve`; `POST /associations`; `GET /associations/:id`; `POST /associations/:id/resolve`, `/revoke` | `recovery.*`, `associations.*` |
+| `POST /emergency/actions`, `/emergency/reviews/:reviewId/close` | `breakGlass.*` |
+| `POST /holds`, `/holds/:id/release`; `GET /dispositions/:id` | `holds.*` |
+| `GET /exports/:id`, `/exports/:id/content`; `POST /exports/:id/cancel` | `exports.*` |
+| `GET /operations/:requestId`, `/reports`, `/health/detail`; `POST /operations/replay`, `/retry` | `operations.*` |
 
-### HTTP routes
-
-Rooted at `/api/identity` (`IDENTITY_API_PREFIX`). The subject comes only from the resolver. Bodies are strict JSON (**[v2]** at most 64 KiB). Mutations need the configured origin. `x-correlation-id` may carry a UUID. Path identifiers are UUIDv7. Success is 200, or 201 for creation.
-
-| Method and path | Body |
-|---|---|
-| `GET /me` | |
-| `POST /me/pause`, `POST /me/resume` | |
-| `POST /me/closure`, `DELETE /me/closure` | `{ leaveGroupsOrphaned? }` |
-| `POST /groups` (201) | `{ parentGroupId, name }` |
-| `GET`, `PATCH /groups/:groupId` | `{ name }` |
-| `GET /groups/:groupId/members?after=` | |
-| `GET /groups/:groupId/changes`, `/invitations`, `/join-requests`, `/service-identities` | |
-| `POST /groups/:groupId/join` | |
-| `POST /memberships/:membershipId/pause`, `/resume`, `/leave` | |
-| `POST /memberships/:membershipId/suspend`, `/remove` | `{ reasonCode }` |
-| `POST /invitations/accept`, `/decline` | `{ token }` |
-| `POST /invitations/:invitationId/revoke`, `/decision` | `{ decision: 'confirm' \| 'refuse' }` |
-| `POST /join-requests/:joinRequestId/withdraw`, `/decision` | `{ decision: 'approve' \| 'refuse' }` |
-| `POST /changes` (201), `GET /changes/:changeId` | `{ request }` |
-| `POST /changes/:changeId/decision`, `/cancel`, `/objection` | `{ decision: 'approve' \| 'reject', changeDigest }` |
-| `POST /break-glass/actions` (201) | `{ action, targetId, reasonCode }` |
-| `GET`, `PATCH /service-identities/:identityId`; `POST …/leave` | `{ name }`; `{ groupId }` |
-
-Creating an invitation is deliberately not a route on version 1: the address must never reach Identity.
-
-```ts
-type SelfView = { actor: ActorContext, groupNames: { groupId: Id, name: SafeName }[], formerGroupNames: { groupId: Id, name: SafeName }[], lastOwnerOf: Id[] }
-type GroupView = { group: GroupRecord, lineage: Id[], safetyPeriods: { own: SafetyPeriods, effective: Required<SafetyPeriods>, isPlatformGroup: boolean } }
-type SafetyPeriods = Partial<Record<'publishedDelayHighHours' | 'publishedDelayCriticalHours' | 'approvalExpiryDays' | 'orphanRecoveryDelayDays' | 'recoveryHoldHours' | 'closureGraceDays' | 'tenantClosingNoticeDays', number>>
-type GroupMembersPage = { groupId: Id, members: { membership: MembershipRecord, effectiveStatus: EffectiveStatus }[], nextCursor: Id | null, readAt: Instant }
-```
-
-**[v2]** routes. Each takes the fields of its command; `202` for `accepted` or `held`, `503` with a status reference when the outcome is uncertain; responses are `no-store`.
-
-| Area | Routes |
-|---|---|
-| Self | `POST /me/export` |
-| Groups | `GET /groups`; `POST /groups/:groupId/reparent`, `/archive`, `/restore`; `DELETE /groups/:groupId`; `PUT /groups/:groupId/settings` |
-| Owners, memberships | `GET`, `POST /groups/:groupId/owners`; `DELETE /groups/:groupId/owners/:ownerId`; `GET /memberships/:membershipId`; `POST /memberships/:membershipId/restore`; `PUT /memberships/:membershipId/dates`; `POST /groups/:groupId/invitations`; `GET /invitations/:invitationId/status` |
-| Tenants | `GET /tenants`, `/tenants/:tenantId`, `/tenants/:tenantId/owners`; `POST /tenants/requests`; `POST /tenants/:tenantId/reparent`, `/owners/transfer`, `/restrict`, `/restore`, `/closure`, `/export` (each suffix under `/tenants/:tenantId`); `DELETE /tenants/:tenantId/closure` |
-| Principals, services | `POST /principals/:principalId/suspend`, `/restore`; `POST /groups/:groupId/service-identities`; `POST /service-identities/:identityId/restrict`, `/retire`, `/custody`, `/memberships`; `DELETE /service-identities/:identityId/memberships/:groupId` |
-| Changes, recovery | `POST /changes/:changeId/execute`; `POST`, `GET /recovery`; `GET /recovery/:caseId`; `POST /recovery/:caseId/resolve`; `POST /associations`; `GET /associations/:id`; `POST /associations/:id/resolve`, `/revoke` |
-| Emergency, rights | `POST /emergency/actions`, `/emergency/reviews/:reviewId/close`; `POST /holds`, `/holds/:id/release`; `GET /dispositions/:id` |
-| Operations | `GET /operations/:requestId`, `/exports/:requestId`, `/exports/:requestId/content`; `POST /exports/:requestId/cancel`; `GET /reports`, `/health/detail`; `POST /operations/replay`, `/retry` |
-
-`POST /emergency/actions` is an alias of `/break-glass/actions`, which remains. `POST /groups/:groupId/invitations` needs `invitationDelivery`.
+`useIdentity()` has one typed method per route, named `<factory><Method>` (`groupsCreate`, `membershipsLeave`), taking the method's input and resolving to its `Receipt` or `Result`. It decides nothing and rejects with the error body.
 
 ### Events
 
-Written to Identity's outbox with the change and delivered at least once. Deduplicate by `eventId`, discard an older `aggregate.version`, and on a gap reread the source. **Ignore types you do not know.** An event is never permission, and access never depends on one arriving.
+Written with the change and delivered at least once. Deduplicate by `eventId`, discard an older `aggregate.version`, reread on a gap and **ignore unknown types**. An event is never permission.
 
 ```ts
-type IdentityEvent = { eventId: Id, type: string, occurredAt: Instant, correlationId: CorrelationId, actorId: Id | null,
-  aggregate: { type: 'identity' | 'membership' | 'group' | 'invitation' | 'join-request' | 'tenant' | 'approval' | 'break-glass-review' | 'legal-hold' | 'retention', id: Id, version: number },
-  tenantId: Id | null, data: object }
+type IdentityEvent = { eventId: Id, type: string, schemaVersion: 2, occurredAt: Instant, recordedAt: Instant, correlationId: CorrelationId,
+  causeId: Id | null, actorId: Id | null, scope: Scope, aggregate: { type: string, id: Id, version: number }, tenantId: Id | null, data: object }
 ```
 
-`m` = `{ membershipId, identityId, groupId }`; `?` = may be `null`.
+`data` holds identifiers, states, codes and instants only: never a name, token or evidence. `m` = `{ membershipId, identityId, groupId }`.
 
-| Type | `data` |
+| Types | `data` |
 |---|---|
-| `identity.provisioned` | `identityId, kind, homeTenantId, personalGroupId?` |
-| `identity.provisioning-expired`, `.paused`, `.resumed`, `.renamed`, `.closure-cancelled` | `identityId` |
-| `identity.suspended` | `identityId, reasonCode, changeId?, breakGlassReviewId?` |
-| `identity.reinstated` | `identityId, changeId` |
-| `identity.closure-requested` | `identityId, closesAt` |
-| `identity.closed` | `identityId, personalGroupId?` |
-| `identity.rehoming-scheduled` | `identityId, tenantId, at` |
-| `identity.rehoming-cancelled` | `identityId, tenantId` |
-| `identity.rehomed` | `identityId, fromTenantId, toTenantId, previousPersonalGroupId?, personalGroupId?` |
-| `identity.retention-applied` | `counts` (by retention kind) |
-| `membership.added` | `m, kind, owner, startsAt, endsAt?` |
-| `membership.paused`, `.resumed` | `m` |
-| `membership.suspended` | `m, reasonCode, changeId?, breakGlassReviewId?` |
-| `membership.reinstated` | `m, changeId?` |
-| `membership.dates-changed` | `m, startsAt, endsAt?` |
-| `membership.ended` | `m, endReason, reasonCode?` |
-| `group.created` | `groupId, lineage, foundingOwnerId` |
-| `group.renamed`, `.orphaned` | `groupId` |
-| `group.reparented` | `groupId, previousLineage, lineage, changeId` |
-| `group.owners-changed` | `groupId, added[], removed[], changeId?, breakGlassReviewId?` |
-| `group.settings-changed` | `groupId, changed[]` of `joining, pausing, guests, approvals, onArchive, departure, safetyPeriods` |
-| `group.recovered` | `groupId, changeId?, breakGlassReviewId?` |
-| `group.archived` | `groupId, changeId` |
-| `group.deleted` | `groupId, tenantId, kind, disposal ('due' \| 'deferred'), changeId?` |
-| `group.disposal-due` / `.disposal-overdue` | `groupId, tenantId` / `groupId, members[]` |
-| `invitation.accepted` / `.refused` | `invitationId, groupId, invitedBy, acceptedBy, awaitingConfirmation` / `invitationId, groupId, refusedBy` |
-| `join-request.created` / `.decided` | `joinRequestId, groupId, identityId` (`, outcome`) |
-| `tenant.created` / `.closing` / `.closed` | `tenantId, jurisdiction, dataRegion` / `tenantId, closesAt` / `tenantId, disposal` |
-| `tenant.closing-cancelled`, `.disposal-due` / `.disposal-overdue` / `.exported` | `tenantId` / `tenantId, members[]` / `tenantId, requesterId` |
-| `approval.requested` / `.decided` / `.held` | `changeId, changeType, groupId?, risk, route, requiredApprovals, delayEndsAt?` / `changeId, outcome` / `changeId, groupId, heldUntil` |
-| `legal-hold.placed` / `.ended` | `holdId, subjectKind, subjectId, reasonCode, endsAt, changeId` / `holdId, subjectKind, subjectId, endedHow, changeId?` |
-| `break-glass.used` / `.review-closed` | `reviewId, breakGlassIdentityId, action, targetId, reasonCode` / `reviewId, closedBy, outcome` |
+| `identity.reserved`, `.reservation-cancelled`, `.provisioning-expired`, `.paused`, `.resumed`, `.renamed`, `.closure-cancelled`, `.recovery-restricted`, `.retired` | `identityId` |
+| `identity.provisioned` | `identityId, kind, homeTenantId, personalGroupId \| null` |
+| `identity.suspended`, `.reinstated` | `identityId, reasonCode, changeId \| null` |
+| `identity.closure-requested`, `.closed` | `identityId, closesAt`; `identityId, personalGroupId \| null` |
+| `identity.rehoming-scheduled`, `.rehomed` | `identityId, tenantId, at`; `identityId, fromTenantId, toTenantId` |
+| `identity.retention-applied` | `counts` |
+| `membership.added`, `.dates-changed`, `.ended` | `m, kind, owner, startsAt, endsAt \| null`; `m, startsAt, endsAt \| null`; `m, endReason, reasonCode \| null` |
+| `membership.paused`, `.resumed`, `.suspended`, `.reinstated` | `m` (with `reasonCode` for suspension) |
+| `group.created`, `.reparented`, `.owners-changed`, `.settings-changed` | `groupId, lineage, foundingOwnerId`; `groupId, previousLineage, lineage`; `groupId, added[], removed[]`; `groupId, changed[]` |
+| `group.renamed`, `.orphaned`, `.restricted`, `.restored`, `.recovered`, `.archived`, `.deleted`, `.disposal-due`, `.disposal-overdue` | `groupId` (deletion adds `tenantId, kind, disposal`; overdue adds `members[]`) |
+| `tenant.created`, `.activated`, `.reparented`, `.restricted`, `.restored`, `.owners-changed`, `.closing`, `.closing-cancelled`, `.closed`, `.disposal-due`, `.disposal-overdue`, `.exported` | `tenantId` with state facts |
+| `invitation.issued`, `.accepted-pending`, `.accepted`, `.refused`, `.declined`, `.revoked`, `.expired` | `invitationId, groupId` |
+| `join-request.created`, `.decided`, `.withdrawn`, `.expired` | `joinRequestId, groupId, identityId, state` |
+| `change.requested`, `.held`, `.applied`, `.rejected`, `.cancelled`, `.expired` | `changeId, state` |
+| `recovery.opened`, `.restricted`, `.disputed`, `.resolved`, `.refused`, `.closed` | `caseId, state` |
+| `association.requested`, `.linked`, `.revoked`, `.consolidated` | `associationId, state` |
+| `legal-hold.placed`, `.ended` | `holdId, target` |
+| `break-glass.used`, `.review-closed` | `reviewId, breakGlassIdentityId, action, targetId` |
+| `disposition.export-ready`, `.disposed`, `.retained`, `.corrected` | `targetId, state` |
 
-In evidence mode `changeId` fields carry the command's change or intent identifier. `PROFILE_CONSUMED_EVENT_TYPES` and `AUTHENTICATION_CONSUMED_EVENT_TYPES` list those consumers' events.
-
-**[v2]** new types, same envelope (`data` carries the aggregate's identifier and new state only): `identity.reserved`, `.reservation-cancelled`, `.retired`, `.recovery-restricted`; `tenant.activated`, `.reparented`, `.restricted`, `.restored`, `.owners-changed`; `group.restored`, `.restricted`; `recovery.opened`, `.restricted`, `.disputed`, `.resolved`, `.refused`, `.closed`; `association.requested`, `.linked`, `.revoked`, `.consolidated`; `change.requested`, `.held`, `.applied`, `.rejected`, `.cancelled`, `.expired`; `disposition.export-ready`, `.disposed`, `.retained`, `.corrected`. New aggregate types `recovery`, `association`, `change` and `disposition` go with them. These are the published names for the design's `identity.<family>.<transition>` vocabulary: `principal.activated` is `identity.provisioned`, `principal.restored` is `identity.reinstated`, `membership.admitted`/`.scheduled`/`.restored`/`.expired` are `membership.added`/`.dates-changed`/`.reinstated`/`.ended`, `group.rules-changed` is `group.settings-changed`, and `owner.*` is `group.owners-changed` or `tenant.owners-changed`.
-
-### **[v2]** audit and diagnostics
-
-Every command writes audit source evidence `identity.<operation>.<applied|accepted|held|rejected|cancelled|uncertain>`; further codes are `identity.access.denied`, `identity.directory.disclosed`, `identity.export.disclosed`, `identity.emergency.review-overdue` and `identity.reconciliation.failed`. It names the actor or workload, action, scope, revision, assurance, correlation, outcome and reason. Where independent custody is mandatory and cannot be established, the change is refused or held; an outbox or delivery receipt is not custody.
-
-Diagnostic codes: `identity.operation.failed`, `.validation.rejected`, `.authority.refused`, `.dependency.unavailable`, `.clock.unavailable`, `.invariant.violation`, `.reservation.conflict`, `.outbox.delayed`, `.outbox.failed`, `.reconciliation.failed`, `.recovery.overdue`, `.capacity.throttled`, `.lifecycle.ready`, `.lifecycle.restricted` and `.restore.fenced` (each prefixed `identity`). Neither carries names, secrets, tokens, raw requests or error text. A logging or audit transport failure never rolls back a committed change.
+`PROFILE_CONSUMED_EVENT_TYPES` and `AUTHENTICATION_CONSUMED_EVENT_TYPES` list those consumers' types.
 
 ### Errors
 
-`IdentityError(code)` on the server; over HTTP `{ code, messageKey: 'identity.error.<code>', reason? }`.
+Calls reject with `IdentityError { code, detail, reason?, retry }`; HTTP bodies are `{ code, detail, messageKey: 'identity.<suffix>', reason? }`. `detail` is `identity.<suffix>`, mapped through `identityErrorCatalogue` for Error Normalisation.
 
-| `code` | HTTP | Meaning | Retry |
-|---|---|---|---|
-| `unauthenticated` | 401 | No verified caller | After sign-in |
-| `forbidden` | 403 | Refused **or does not exist**; never says which | No |
-| `insufficient-assurance` | 403 | Permitted after step-up | After step-up |
-| `validation-failed` | 400 | Malformed input, including unsafe names | Correct input |
-| `conflict` | 409 | A rule or state refused it; `reason` names it (`last-owner`, `self-grant`, `not-pending`, …) | Reread |
-| `rate-limited` | 429 | Invitation or acceptance limit | Later |
-| `unavailable` | 503 | A port, database or clock failed; nothing was allowed | Later |
+| `code` (HTTP) | `detail` suffixes |
+|---|---|
+| `unauthenticated` (401) | `unauthenticated` |
+| `forbidden` (403) | `forbidden`: refused **or does not exist**, never which |
+| `insufficient-assurance` (403) | `insufficient-assurance` |
+| `validation-failed` (400) | `invalid-input`, `invitation-invalid` (never from accept or decline) |
+| `conflict` (409) | `invalid-evidence`, `procedure-required`, `stale-revision`, `idempotency-conflict`, `reservation-conflict`, `invalid-transition`, `membership-conflict`, `owner-floor`, `hierarchy-conflict`, `restricted` |
+| `rate-limited` (429) | `rate-limited` |
+| `unavailable` (503) | `clock-unavailable`, `dependency-unavailable`, `outcome-uncertain`, `internal` |
+| `not-found` (404) | `not-found`, only to callers entitled to know |
 
-`reason` appears only for `validation-failed` and `conflict`, to callers already entitled to see the resource. `IdentityCompositionError` means a port is missing.
+Retry: reread then retry a `conflict`; retry `rate-limited` and `unavailable` later; for `outcome-uncertain` query `operationStatus`.
 
-**[v2]** adds `detail: 'identity.<suffix>'` to the body, and `detail` to `IdentityError`. Keep branching on `code` unless you need it.
+### Audit and diagnostics
 
-| `detail` suffix | `code` | Note |
-|---|---|---|
-| `unauthenticated`, `forbidden`, `insufficient-assurance`, `rate-limited` | same | |
-| `invalid-input`, `invitation-invalid` | `validation-failed` | `invitation-invalid` never on the uniform accept path |
-| `invalid-evidence`, `procedure-required`, `stale-revision`, `idempotency-conflict`, `reservation-conflict`, `invalid-transition`, `membership-conflict`, `owner-floor`, `hierarchy-conflict`, `restricted` | `conflict` | |
-| `clock-unavailable`, `dependency-unavailable`, `internal` | `unavailable` | |
-| `outcome-uncertain` | `unavailable` | Query `operationStatus`; do not resend under a new key |
-| `not-found` | `forbidden` | HTTP 404 only on **[v2]** routes to callers authorised to know |
+Every command records audit source evidence `identity.<operation>.<status>`, plus `identity.access.denied`, `identity.directory.disclosed`, `identity.export.disclosed`, `identity.emergency.review-overdue` and `identity.reconciliation.failed`: actor or workload, action, scope, revision, assurance, correlation, outcome and reason. Where independent custody is mandatory and unavailable, the change is refused or held. Diagnostic codes, prefixed `identity.`: `operation.failed`, `validation.rejected`, `authority.refused`, `dependency.unavailable`, `clock.unavailable`, `invariant.violation`, `reservation.conflict`, `outbox.delayed`, `outbox.failed`, `reconciliation.failed`, `recovery.overdue`, `capacity.throttled`, `lifecycle.ready`, `lifecycle.restricted`, `restore.fenced`. Neither carries names, secrets, raw requests or error text.
 
-### Contract helpers and constants
+### Contract helpers
 
-`./contracts` also exports a schema for every record above (`identitySchema`, `groupSchema`, …), the constants (`IDENTITY_KINDS`, `IDENTITY_STATES`, `GROUP_STATES`, `MEMBERSHIP_END_REASONS`, `IDENTITY_PERMISSIONS`, `IDENTITY_POLICY_BOUNDS`, `STEP_UP_REQUIREMENTS`, `GOVERNANCE_CHANGES`, `IDENTITY_EVENT_TYPES`, `INVITATION_ACKNOWLEDGEMENT`, `IDENTITY_MAX_STALENESS_SECONDS`, `DISCLOSURE_MAX_SUBJECTS`, `IDENTITY_DATA_SCHEMAS`) and pure rules a substitute should reuse: `identityTransition`, `effectiveStatus`, `signInOutcome`, `standingOf`, `checkSafeName`, `confusableSkeleton`, `wouldCreateCycle`, `lowersBelowFloor`, `refusedByGovernance`, `refuseRequest`, `refuseApproval`, `chooseRoute`, `approvalRequirement`, `meetsStepUp`, `refuseConfirmation`, `refuseJoinDecision`, `refuseBreakGlass`, `mayCloseReview`, `invitationRequiresConfirmation`, `resolveIdentityPolicy`, `effectiveSafetyPeriods`, `refuseSafetyPeriods`, `waitOutHours`, `scimActive`, `scimVersion`.
+`./contracts` exports a schema for every type above, the constants `IDENTITY_OPERATIONS`, `IDENTITY_PERMISSIONS`, `IDENTITY_EVENT_TYPES`, `IDENTITY_POLICY_BOUNDS`, `STEP_UP_REQUIREMENTS`, `IDENTITY_MAX_STALENESS_SECONDS` (30), `DISCLOSURE_MAX_SUBJECTS` (100), `identityErrorCatalogue`, and pure rules for substitutes: `identityTransition`, `effectiveStatus`, `signInOutcome`, `standingOf`, `checkSafeName`, `confusableSkeleton`, `wouldCreateCycle`, `meetsStepUp`, `refuseAuthority`, `identityCommandBytes`, `refuseBreakGlass`, `invitationRequiresConfirmation`, `resolveIdentityPolicy`, `scimActive`, `scimVersion`.
 
 ## Permissions
 
-The host adds `IDENTITY_PERMISSIONS` to its authorisation catalogue. Risk and effect are part of the contract. Each name is prefixed `identity.`.
+The composition registers `IDENTITY_PERMISSIONS`; each is prefixed `identity.`.
 
-| Risk | view | change |
-|---|---|---|
-| low | `groups:view`, `memberships:view`, `tenants:view` | |
-| medium | | `groups:create`, `groups:rename`, `invitations:manage`, `join-requests:decide`, `memberships:remove`, `memberships:suspend`, `memberships:schedule` |
-| high | | `root-groups:create`, `groups:archive`, `group-settings:manage`, `service-identities:create`, `service-identities:manage`, `service-identities:admit`, `identities:suspend`, `tenants:export`, `break-glass-reviews:close` |
-| critical | | `groups:reparent`, `groups:delete`, `group-approvals:manage` (deprecated), `group-owners:manage`, `orphaned-groups:recover`, `tenants:manage`, `tenants:close`, `legal-holds:manage` |
+| Risk | Permissions |
+|---|---|
+| low | `groups:view`, `memberships:view`, `service-identities:view`, `tenants:view`, `changes:view`, `recovery:view`, `dispositions:view`, `reports:view` |
+| medium | `groups:create`, `groups:rename`, `invitations:manage`, `join-requests:decide`, `memberships:remove`, `memberships:suspend`, `memberships:schedule`, `recovery:request`, `changes:review` |
+| high | `root-groups:create`, `groups:archive`, `group-settings:manage`, `service-identities:create`, `service-identities:manage`, `service-identities:admit`, `identities:suspend`, `tenants:export`, `break-glass-reviews:close`, `operations:manage` |
+| critical | `groups:reparent`, `groups:delete`, `group-owners:manage`, `tenants:manage`, `tenants:close`, `tenant-owners:manage`, `orphaned-groups:recover`, `associations:manage`, `legal-holds:manage` |
 
-**[v2]** adds: low view `service-identities:view`, `changes:view`, `recovery:view`, `dispositions:view`, `reports:view`; medium change `recovery:request`, `changes:review`; high change `operations:manage`; critical change `tenant-owners:manage`, `associations:manage`. On version 1, `service-identities:manage` covers viewing; grant `service-identities:view` before upgrading.
+Risk does not by itself require a procedure. Removing or suspending an owner needs `group-owners:manage`. Own-principal actions need no permission and cannot be delegated. Membership and hierarchy grant nothing.
 
-A person's own actions (pause, resume, leave, accept, closure) need no permission and cannot be delegated. Removing or suspending an owner needs `group-owners:manage`. Membership alone grants nothing, and hierarchy grants nothing.
-
-| Assurance | Version 1 | **[v2]** |
-|---|---|---|
-| low, medium | verified session | verified session |
-| high | AAL2 | AAL2 (phishing resistant for privileged administration), at most 5 minutes old |
-| critical | phishing-resistant AAL2 within 15 minutes | phishing-resistant AAL2 within 5 minutes |
-| pausing, closure, export, recovery, association | authentication within 15 minutes | authentication within 5 minutes; pause never needs administrative assurance |
+| Assurance | Required |
+|---|---|
+| low, medium | Verified current session |
+| high, critical | AAL2 at most 5 minutes old; phishing resistant for privileged administration |
+| own closure, export, recovery, association, restoration | Authentication at most 5 minutes old |
+| own pause | Current reauthentication as Authentication requires; never elevated assurance |
 
 Unknown assurance, time or standing denies.
 
 ## Screens
 
-| Screen | Default path | Shows and does |
-|---|---|---|
-| Account | `/account/groups` | Own standing and groups; pause, resume, leave, closure |
-| Group | `/groups/:groupId` | Members, invitations, join requests, changes, safety periods, service identities; rename, create child, join |
-| Invitation | `/invitations/accept` | Accept or decline; the token stays in the URL fragment |
-| Change | `/changes/:changeId` | A governance change and the actions open to the viewer |
+| Screen | Default path |
+|---|---|
+| Own account, groups, closure and export | `/account/groups` |
+| Own recovery and associations | `/account/identity/recovery` |
+| Group: members, owners, admission, changes, service identities | `/groups/:groupId` |
+| Invitation acceptance (token stays in the fragment) | `/invitations/accept` |
+| Change and its external procedure link | `/changes/:changeId` |
+| Administration | `/admin/identity`, `/groups`, `/tenants`, `/tenants/:tenantId`, `/service-identities`, `/recovery`, `/operations` (each under `/admin/identity`) |
 
-Pages send `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` unless the host sets them. They show only server answers; a refused section shows nothing.
+Components (props): `IdentityAccount`, `IdentityGroup` (`groupId`), `IdentityMembers` (`groupId`), `IdentityOwners` (`groupId`), `IdentityInvitations` (`groupId`), `IdentityInvitationResponse`, `IdentityJoinRequests` (`groupId`), `IdentityChanges` (`groupId`), `IdentityChange` (`changeId`), `IdentityServiceIdentities` (`groupId`), `IdentityTenants`, `IdentityTenant` (`tenantId`), `IdentityRecovery`, `IdentityOperations`, `IdentityPersonName` (`identityId`; override it to show names under Profile's rules), `IdentityAlert` (`tone`, `title`, `focusOnMount`), `IdentitySignedOut`, `IdentityUnavailable` (`code`). Composables: `useIdentityText()`, `useIdentityRoutes()`, `useIdentityAction()`. Wording and locales come from `app.config` `identity.messages`.
 
-Components (props → events): `IdentityAccount`, `IdentityGroup` (`groupId`), `IdentityMembers` (`groupId`), `IdentityInvitations` (`groupId`), `IdentityInvitationResponse`, `IdentityJoinRequests` (`groupId`), `IdentityChanges` (`groupId`), `IdentityChange` (`changeId`), `IdentityServiceIdentities` (`groupId`), `IdentitySafetyPeriods` (`groupId`, `periods`, `active`; emits `requested`), `IdentityPersonName` (`identityId`), `IdentityAlert` (`tone: 'error' | 'success' | 'info' | 'warning'`, `title`, `focusOnMount`; default slot), `IdentitySignedOut`, `IdentityUnavailable` (`code`).
-
-Override `IdentityPersonName` to show names under Profile's disclosure rules; the default shows a short opaque label. Composables: `useIdentityText()` (`locale`, `t(key, params)`), `useIdentityRoutes()` (`account`, `group(id)`, `change(id)`, `invitation`, `signIn`), `useIdentityAction()` (`pending`, `disabled`, `error`, `code`, `run`, `messageFor`, `t`). Change wording or add locales with `app.config` `identity.messages`; `./presentation` exports the `en-GB` catalogue and keys.
-
-Import `@nuxt-layers/identity/tailwind.css` after Theme Manager's stylesheet. Screens use only semantic theme tokens (Semantic Presentation Theme contract 1) and are functional unstyled. WCAG 2.2 AA.
-
-**[v2]** screens: `/admin/identity`, `/admin/identity/groups`, `/admin/identity/tenants[/:tenantId]`, `/admin/identity/service-identities`, `/admin/identity/recovery`, `/account/identity/recovery`, `/admin/identity/operations`. Contextual help identifiers `identity.self`, `.groups`, `.memberships`, `.admission`, `.invitations`, `.tenants`, `.service-identities`, `.changes`, `.recovery`, `.operations`, `.integration`, `.errors`, `.privacy`, `.emergency`, `.status`. Message families `identity.screen.*`, `identity.state.*`, `identity.permission.*`, `identity.<error-suffix>`, `identity.validation.*`, `identity.feedback.*`; existing keys remain. Screens show pending, held, uncertain, partial and unavailable states distinctly and clear one context's data on switching.
+Screens show pending, held, uncertain, partial and unavailable states distinctly, keep `requestId` on resubmission and clear a context's data on switching. They send `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, use semantic theme tokens, work unstyled and meet WCAG 2.2 AA. Contextual help: `identity.self`, `.groups`, `.memberships`, `.admission`, `.invitations`, `.tenants`, `.service-identities`, `.changes`, `.recovery`, `.operations`, `.integration`, `.errors`, `.privacy`, `.emergency`, `.status`. Source catalogue `en-GB`; families `identity.screen.*`, `identity.state.*`, `identity.permission.*`, `identity.<error-suffix>`, `identity.validation.*`, `identity.feedback.*`.
 
 ## Headless surface
 
-With `identity.presentation: false`, every server function, route and event remains. A custom screen uses only those, keeps server-side checks, never reveals existence behind `forbidden`, keeps invitation tokens out of server URLs, logs and referrers, and serves administration non-cacheable, non-frameable and `no-referrer`.
+With `identity.presentation: false`, every function, route and event remains. A custom screen keeps server checks, never reveals existence behind `forbidden`, keeps tokens out of server URLs, logs and referrers, and serves administration non-cacheable, non-frameable and `no-referrer`.
 
 ## You will hit this
 
-- **`forbidden` for something that does not exist** is deliberate. So is `accepted` for an invitation that could not be used.
-- **A name is refused:** `checkSafeName` rejects controls, invisible characters, mixed scripts and over 100 code points; a sibling confusable is `conflict`.
-- **Every mutation returns 403:** `NUXT_IDENTITY_BASE_URL` is unset or differs from the browser's origin.
-- **Nothing is relayed or expires:** run `getIdentityTasks()` from a scheduler and supply `eventPublisher`.
-- **Governance does nothing:** set `policy.platformGroupId`; root groups, identity suspension, shutdown and holds are decided there.
-- **Pause is not leaving.** A paused person or membership confers no access and is hidden from ordinary members.
-- **Never store profile data, addresses, tokens or credentials** alongside Identity identifiers in Identity; group names must not be personal data.
+- **`forbidden` for something that does not exist**, and `accepted` for an unusable invitation, are deliberate.
+- **`procedure-required`:** the composition supplied no disposition. Absence of a procedure service is not absence of a requirement.
+- **Every mutation returns 403:** the base URL is unset or differs from the origin.
+- **Nothing expires or is delivered:** run `getIdentityTasks()` and supply `eventPublisher` and `clock`.
+- **Pause is not leaving.**
+- **Group, tenant and service names must not be personal data.**
+
+## Changes from contract version 1
+
+| Removed or changed | What a host or consumer does |
+|---|---|
+| Approvals engine: `getIdentityApprovals()`, `PendingChange`, `approvalPolicy` port, `/changes/:id/decision`, `approval.*` events, `group.change-approvals`, `GroupSettings.approvals` | Remove the approval wiring. Supply dispositions and completion evidence through `authority`; use `getIdentityChanges()` to stage intent |
+| Safety periods, published delays and recovery holds, `IdentitySafetyPeriods` | Remove the settings; express any waiting period in the external procedure |
+| Permission `identity.group-approvals:manage` | Remove it from catalogues and roles |
+| `accessDecision` and `subjectResolver` ports | Replace with `authority`; add `clock`, `cryptography`, `workloads` |
+| `GovernedGroup` loses `approvals`, `safetyPeriods`, `requester` (Authorisation) | Take rules and holds from their owners; use `getIdentityGovernanceFacts` for eligibility |
+| Disclosure batch 200 → 100 (Profile) | Split larger lookups |
+| Tree depth: `lineage` may hold 64 entries | Accept up to 64 |
+| `getIdentityGovernance()`, `getIdentityLifecycle()`, `getIdentityQueries()`; other `getIdentityJoining()` methods | Use the factories in *Commands and queries* |
+| `/break-glass/actions` | Use `/emergency/actions` |
+| `invite` also takes `authority` (IAM Integration) | Pass the `Authority` for the request |
+| The platform group has `tenantId: null` in `GroupDescription` and `GovernedGroup` | Accept installation scope |
+| Operator functions take a workload context and a command, not a pool; `exportIdentityTenantData` is removed | Update operator scripts; use `getIdentityExports().exportTenant` |
+| Service identity `list`, `rename` and `leave` | Use `getIdentityServiceAccounts()` |
+| Identity, group, membership and other records use `revision`, `standing` and `updatedAt` | Update any reader of exports or records |
+| Invitation and join-request states, `JoinRequestRecord` decisions (`approve` → `accept`) | Use the states above |
+
+Unchanged: the version 1 methods of `getIdentityProvisioning`, the read shapes of `getIdentityDirectory` and `getIdentityDisclosureContext` except as listed, `mayManageCredentials`, `get` and `describe` of `getIdentityServiceIdentities`, `getIdentityScimStructure`, `identityLegalHoldCovers`, disposal receipts, event names consumed by Profile and Authentication, the version 1 error `code` values (`not-found` is added) and all other permissions. Data migration keeps identifiers, provenance, memberships and both trees; pending changes are cancelled, not applied; safety periods are dropped; an uncertain tenant owner enters restricted review; an out-of-bounds setting must be corrected before composition.
 
 ## Ownership and relationships
 
-| Counterpart | It provides to Identity | Identity provides to it | Owner of the fact |
-|---|---|---|---|
-| Authentication | Verified subject; credential recovery; passkey rotation; guest and activation proof | Provisioning, sign-in status, service custody, break-glass identity, events | Credentials and sessions: Authentication. Principals: Identity |
-| Authorisation | Access decisions; approver qualification (version 1) | Directory, governance facts, admission, events | Roles and decisions: Authorisation. Membership: Identity |
-| Profile | Display names, through the host's component | Disclosure context, lifecycle events | Personal attributes: Profile |
-| Composition (Policy, Workflow) | **[v2]** dispositions and completion evidence | Command intent and receipts | Rules and procedures: theirs |
-| Domain capabilities, Audit, Notifications, Reporting, Search | Disposal receipts | Group and tenant references, events, export and report sources | Domain records and custody: theirs |
+| Counterpart | Gives Identity (through the composition) | Takes from Identity |
+|---|---|---|
+| Authentication | Verified caller, credential and recovery receipts, passkey rotation | Provisioning, sign-in status, service custody, events |
+| Authorisation | Decisions bound to the request | Directory, standing, governance facts, admission |
+| Profile | Display names, through the host's component | Disclosure context, lifecycle events |
+| Policy, Workflow | Dispositions and completion evidence | Intent and receipts |
+| Audit, Notifications, Reporting, Search, Message Queue, Scheduler | Custody, delivery and execution | Evidence, events, tasks, scoped measures |
 
-No Identity package imports another capability, and no source read calls back into its caller. Where a counterpart's published contract names fewer facts than listed here (Authorisation's revision, appointment and commit-guard needs; Profile's and Authentication's **[v2]** uses), version 1 behaviour applies until both contracts and the binding are accepted; a missing fact makes the affected mode unavailable, never assumed.
-
-Identity stores only identifiers, states, codes, instants, digests and group, tenant and service names. It isolates tenants in the database as well as in code. Personal data, including these identifiers and relationships, is retained and disposed of as set out under *Policy*; legal holds defer disposal and never restore access. **[v2]** closed records are reviewed at 90 days and removed or pseudonymised within 365 unless a lawful reason applies, and a restored backup stays restricted until revocations, holds and retired identifiers are reconciled.
-
-## Guarantees and limits
-
-- Each change commits with its events and receipt in one transaction, or not at all. Conflicting concurrent changes: one succeeds, the other gets `conflict`.
-- Restrictions take effect on commit; strong reads see them immediately. **[v2]** consumers confirm revocation within 60 seconds in healthy operation and refuse protected work when they cannot.
-- **[v2]** deadlines: source reads 2 seconds, commands 5 seconds; larger work returns `accepted`. Reference workload: 100 strong reads and 20 mixed writes per second, p95 at most 150 ms and 500 ms. Recovery objectives: 15 minutes of data loss, 4 hours to restore. These are acceptance targets, not measurements.
+Identity stores only identifiers, states, codes, instants, digests, sealed short-lived delivery secrets and group, tenant and service names, isolated by tenant in code and in the database. Identifiers and relationships are personal data.
 
 ## Test substitutes
 
-Consumers develop against this contract without Identity's implementation:
-
-1. Implement the functions used, returning the shapes above, validated with the `./contracts` schemas and using its pure rules.
-2. Run `identityDirectoryConformance({ directory, fixture, boundedStalenessSeconds: 30 })` against a directory substitute; `fixture` provides `seed`, `endMembership`, `breakSource`, `restore` and `advanceSeconds`, and each returned `{ name, run }` is a test.
-3. Reproduce: unknown as `null`; failure as rejection; `forbidden` for hidden resources; insufficient assurance; last-owner and self-grant refusals; tenant isolation; pause, suspension, closure and expiry taking effect on the next strong read; duplicate and late events; **[v2]** the same receipt for a repeated `requestId` and `uncertain` outcomes.
-4. Keep substitutes in test configuration only. A substitute is never an operational provider and never proves integration.
+Implement the functions used with the shapes above, validated by the `./contracts` schemas and its pure rules; run `identityDirectoryConformance({ directory, fixture, boundedStalenessSeconds: 30 })` (`fixture`: `seed`, `endMembership`, `breakSource`, `restore`, `advanceSeconds`; each result `{ name, run }` is a test). Reproduce `null` for unknown, rejection for failure, hidden resources, step-up, missing procedure, owner floor, tenant isolation, immediate restriction and expiry, duplicate and late events, repeated `requestId` and `uncertain`. Substitutes stay in test configuration and prove no integration.
 
 ## Acceptance
 
-Version 1 is verified by its unit, database, browser and composition checks. Version 2 is accepted when every **[v2]** item works as described against real PostgreSQL 18; concurrent confirmation creates one personal group; isolation, owner floor, admission, revocation and evidence refusals are proven negatively; a consumer composes from this file alone within 50 lines; the reference workload and recovery are measured; and screens pass WCAG 2.2 AA. Integrated acceptance additionally needs real Authentication, Authorisation and Profile bindings.
+Accepted when everything above works against real PostgreSQL 18; concurrent confirmation creates one personal group; isolation, owner floor, admission, revocation and evidence refusals are proven negatively; a consumer composes from this file within 50 lines; screens pass WCAG 2.2 AA; and these targets are measured: with 100 tenants, 100,000 principals, 500,000 memberships, 10,000 groups and 100 clients, 100 strong reads and 20 mixed writes a second for 15 minutes, p95 at most 150 ms and 500 ms; read deadline 2 seconds, command 5 seconds; revocation confirmed downstream within 60 seconds; at most 15 minutes of data loss and 4 hours to restore. Integrated acceptance also needs real Authentication, Authorisation and Profile bindings.
 
 ## Versioning
 
-Additions (a new function, route, permission, event type or optional field in new shapes) keep the contract version's major number. Removing or narrowing anything, adding a field to an existing strict record, or requiring the host to act beyond the changes in the status table needs a new major version. Deprecated items keep working for the whole of version 2.
-
+Adding a function, route, permission, event type or optional input keeps the major version. Removing or narrowing anything, adding a field to a strict record or requiring more of the host needs a new one.
 
 ### Message Queue standing-query binding (target v2)
 

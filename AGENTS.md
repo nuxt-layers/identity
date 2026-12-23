@@ -12,26 +12,23 @@ Work within the authorised scope; preserve unrelated work and report evidence, l
 
 - **Owns:** principals and standing, personal groups, tenants and their tree, groups and their hierarchy, memberships, digital owner assignments, admission and invitations, lifecycle and governance requests, restricted recovery, account associations and its events.
 - **Never owns or stores:** credentials or sessions (Authentication); permissions, roles or decisions (Authorisation); names of people, addresses, phone numbers, free text about a person or a hash of any of them (Profile); policy definitions or procedures (Policy, Workflow).
-- **Contract first:** `CONTRACT.md` is the authoritative public contract. It is a target contract for version 2; its opening status table and **[v2]** markers state what is not implemented. A change to public behaviour, or to what is implemented, updates `CONTRACT.md` in the same pull request.
-- **Compatibility:** version 2 only adds. Never rename, remove or narrow a version 1 export, function, route, permission, error code, event type or schema, and never add a field to an existing strict record.
+- **Canonical records:** the approved conceptual design (entry *Identity design* in `RESOURCES.md`) and `CONTRACT.md`. The code is rebuilt from them. The existing code implements contract version 1: it is not a specification, and no behaviour is kept merely because it exists or is tested. Where code, tests or `docs/` disagree with the two records, the records win; where the records disagree with each other, raise it.
+- **Contract first:** `CONTRACT.md` is the authoritative public contract, a target for version 2. A change to public behaviour, or to what is implemented, updates `CONTRACT.md` in the same pull request.
+- **Compatibility:** version 2 is a new major contract version. The breaks are exactly those under *Changes from contract version 1*; do not add others without recording them there.
 - **Test specification first:** before implementing version 2 behaviour, maintain the test specification the engineering standard requires under `docs/`, derived from the design and `CONTRACT.md`, and write contract and acceptance tests first wherever practicable.
 
 ### Architecture rules
 
-- **No personal data.** Identity holds opaque identifiers, states, dates, codes, digests and group, tenant and service-identity names only. Every record, event and port answer is a strict object. Keep `tests/personal-data.test.ts` green.
-- **Contract code** (`contracts/`, `shared/`, `conformance/`) imports only `zod` (`tests/contracts.test.ts`).
+- **No personal data.** Identity holds opaque identifiers, states, dates, codes, digests and group, tenant and service-identity names only. Every record, event and port answer is a strict object.
+- **Contract code** (`contracts/`, `shared/`, `conformance/`) imports only `zod`.
 - **Public surface** is exactly what `CONTRACT.md` lists. `server/internal` and `server/database` are private.
-- **No cross-capability imports.** Other members reach Identity through ports the host supplies; Identity calls no capability back from a source read.
+- **No capability imports and no callbacks into them.** Authority, rule disposition and completion evidence arrive through the composition's `authority` port; source reads never call it.
+- **No procedure engine:** no approval stages, votes, waiting periods or policy definitions.
 - **Group model:** personal group atomic with the person, single parent, no cycles, no implicit inheritance, membership-derived revocation.
 - **Self-sovereignty:** nobody else acts in a personal group; no "act as"; no self-grant outside one's own personal group.
-- **Endpoints** (`server/api/identity/`) take the subject only from `requireSubject`, parse bodies with strict schemas through `readJson`, call server functions, never SQL, and are wrapped in `identityHandler`. `tests/database/http.test.ts` mounts every file. No endpoint receives an address, a host-only attestation or another capability's data.
-- **Errors stay coarse:** `forbidden` never reveals whether something exists. Required ports fail closed; no in-memory, file or permissive fallback. Everything SQL returns to a port is parsed with the contract's schema.
-- **Database security** (ADR-0006): the migration role owns everything; the runtime role owns nothing and never has `BYPASSRLS`. Tenant-isolated tables use row-level security on the transaction-local `identity.tenant_ids`, set only through `Database.transaction`. Tables that span tenants or hold end-of-life records are never granted to the runtime role, which reaches them only through `SECURITY DEFINER` functions with a fixed `search_path`. Keep `tests/database/foundation.test.ts` proving it.
-- **Writes and events:** every write runs through `Database.transaction` with an actor and correlation identifier; events come only from `SECURITY DEFINER` triggers or functions. Runtime `UPDATE` grants are per column and guard triggers refuse root groups and self-made owners.
-- **Pending changes** are read-only to the runtime role; every rule is checked again on applying (`tests/database/approvals.test.ts`). Tenants and first root groups are created only with the migration role.
-- **Safety periods** change only through an approved `critical` change (`tests/database/safety-periods.test.ts`). **End of life**: deletion, shutdown and legal holds apply only as approved `critical` changes; a deleted group confers nothing at once (`tests/database/end-of-life.test.ts`).
-- **Invitations:** store only the token's digest, return the token once, answer acceptance alike whatever happened (`tests/database/joining.test.ts`).
-- **Service identities:** one owning group, admitted only by an approved `service-identity.join`, never owners or guests, home tenant only (`tests/database/service-identities.test.ts`).
+- **Errors stay coarse:** `forbidden` never reveals whether something exists. Ports fail closed; no in-memory, file, system-clock or permissive fallback.
+- **Database security** (ADR-0006): the migration role owns everything; the runtime role owns nothing and never has `BYPASSRLS`; tenant isolation is enforced by row-level security as well as in code.
+- **Writes and events:** one transaction holds state, receipt, evidence intent and outbox.
 - **Events and logs** carry opaque identifiers, codes and correlation identifiers only. Defaults are secure; loosening needs a documented risk treatment.
 
 ### Presentation rules

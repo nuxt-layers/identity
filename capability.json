@@ -104,6 +104,6 @@
     "standalone": "A host may compose Identity with its PostgreSQL pool alone; missing caller, access, approval and event-delivery providers are refusal-only. This is not a functional IAM deployment.",
     "operational": "Authentication and Authorisation remain required capabilities for full operational IAM composition; a verified caller, access decisions, approval qualification and successful event delivery must be provided before protected operations can function.",
     "portSemantics": "Port optionality describes the composeIdentity startup parameter, not whether a working provider is required to perform the corresponding protected operation.",
-    "contract": "CONTRACT.md is the target contract for version 2. This manifest declares the implemented version 1; ports and dependencies that version 2 adds are declared when implemented."
+    "contract": "CONTRACT.md is the target contract for version 2, which replaces version 1. This manifest still declares the implemented version 1 and is rewritten with the rebuild."
   }
 }

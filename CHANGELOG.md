@@ -4,7 +4,7 @@ All notable changes to `@nuxt-layers/identity`. Historical release records are r
 
 ## Unreleased
 
-- Publish the target contract for version 2 in `CONTRACT.md`, derived from the approved conceptual design. It is a specification only: nothing in it marked **[v2]** is implemented or released, and version 1 is unchanged.
+- Publish the target contract for version 2 in `CONTRACT.md`, derived from the approved conceptual design, as the specification the code will be rebuilt from. It is not implemented or released. It breaks version 1, notably by removing the built-in approvals engine and safety periods; the version 1 code is unchanged.
 - Declare infrastructure requirements and the development toolchain (`infrastructure-requirements.json`, `toolchain.json`), and adopt the shared repository instructions and configuration.
 
 - Migrate active package and repository references to `nuxt-layers`; follow development dependencies from `master` and align documentation with the current architecture.
