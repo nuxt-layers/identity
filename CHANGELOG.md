@@ -4,6 +4,9 @@ All notable changes to `@nuxt-layers/identity`. Historical release records are r
 
 ## Unreleased
 
+- Publish the target contract for version 2 in `CONTRACT.md`, derived from the approved conceptual design. It is a specification only: nothing in it marked **[v2]** is implemented or released, and version 1 is unchanged.
+- Declare infrastructure requirements and the development toolchain (`infrastructure-requirements.json`, `toolchain.json`), and adopt the shared repository instructions and configuration.
+
 - Migrate active package and repository references to `nuxt-layers`; follow development dependencies from `master` and align documentation with the current architecture.
 
 - The layer's own tests pass on Windows as well as on Linux and macOS: the paths they compare with import specifiers and routes are written with `/` on every platform (`tests/support/paths.ts`). On Windows the contract, architecture and endpoint tests used to fail, or check nothing.
