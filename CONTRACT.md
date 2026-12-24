@@ -641,3 +641,40 @@ Use the synchronous `generate-uuid` operation, `generateUuid(7)`. Accept only `r
 Use the published `validate-uuid` operation, `validateUuid(input, 7)` for newly allocated v7 identifiers; use `validateUuid(input)` for existing supported v4/v7 identifiers, and accept only `ok: true, value: true`; use `formatUuid` for canonical conversion where needed. Reject malformed or inappropriate versions using the existing owner error contract; preserve previously authorised legacy identifiers under Identity's existing compatibility rules. Do not change existing owner-local signatures or pass business context into the UUID library. No new host business service or provider API is implied.
 
 Refuse the affected new allocation or admission using the owner's existing failure result; do not fabricate an identifier or silently fall back. Map `ok: false` or invalid provider output safely at the owner boundary without disclosing raw identifiers or provider exceptions. The record owner enforces scope and atomic uniqueness; retry a confirmed collision only within its bounded policy, never overwrite, and preserve an already allocated identifier on command replay or import. UUID validity does not grant access, prove existence, or establish trusted time. Test-only substitutes reproduce both successful and failed typed results; operational use requires independently accepted compatible revisions.
+
+
+## Process source cooperation facet (target compatibility 1)
+
+These are additive, server-only, compatibility-1 target projections of this owner's existing public service, not a replacement contract, new runtime dependency on Process, new HTTP route, new permission, alternative owner, or claim of implementation. The source's context and reference types are structural projections; a recipient validates them, does not trust request values or widen scope. The source event identifies the registered workload and current actor/authority independently; authenticate the invoking workload, re-establish current authority, deadline and purpose, validate the exact source, subject, scope, revision and allowed operation using owner-public bindings. Source Scope remains the actual source scope; provider-owned references use their actual context and a separately qualified association to the source; do not fabricate a tenant/group, elevate personal use to installation, or assume scope from identity, a UUID, role, membership or reference. Tenant-wide uses the exact independently verified tenant and authority anchor only; personal uses the permanent group and its actual tenant or null. An optional mode unsupported in the actual scope refuses; mandatory unavailable operations fail closed. Scope, revision, observedAt, validUntil and provenance on verified query results reflect independently qualified current facts; partial, stale, denied or unrepresentable facts do not become confirmed. Safe codes only; no sensitive data or protected existence in refusal. Command UUID is stable, exact input and source fingerprint; same identity and content reconciles original result, conflicting identity refuses, unknown is reconciled before any repeat. Provider implementation owns this projection and native mapping; host only supplies composed owner projection, never access, retry, data or business mappings.
+
+The following projection is supplied by the owner through its composed service, retaining the native target's operations and behaviour.
+
+```ts
+export type ProcessSourceScope =
+  | { installationId: string; kind: 'installation' }
+  | { installationId: string; kind: 'tenant'; tenantId: string }
+  | { installationId: string; kind: 'group'; tenantId: string; groupId: string }
+  | { installationId: string; kind: 'personal'; tenantId: string | null; groupId: string }
+export type ProcessSourceRef = { owner: string; type: string; id: string; scope: ProcessSourceScope; revision?: string }
+export type ProcessBindingCall<E> = { event: E; scope: ProcessSourceScope; purpose: string; correlationId: string; deadline: string; signal?: AbortSignal }
+export type ProcessQualification<T> =
+  | { status: 'verified'; value: T; scope: ProcessSourceScope; source: ProcessSourceRef; revision: string; observedAt: string; validUntil: string }
+  | { status: 'refused' | 'unavailable' | 'unknown'; code: string }
+export type ProcessBindingCommand = { commandId: string; expectedRevision?: string; source: ProcessSourceRef }
+export type ProcessBindingReceipt<T> =
+  | { status: 'committed'; value: T; receipt: ProcessSourceRef; revision: string }
+  | { status: 'pending' | 'unknown'; reconciliation: ProcessSourceRef; code: string }
+  | { status: 'refused'; code: string }
+export type ProcessIdentityStanding = { actor: ProcessSourceRef; kind: 'person' | 'service'; active: boolean;
+  groups: readonly { ref: ProcessSourceRef; active: boolean; direct: boolean; owner: boolean }[];
+  personalGroup?: ProcessSourceRef }
+export type ProcessScopeIdentity = { scope: ProcessSourceScope; active: boolean; authorityAnchor?: ProcessSourceRef;
+  personalOwner?: ProcessSourceRef }
+export interface ProcessIdentityFacet<E> {
+  qualifyScope(c: ProcessBindingCall<E>): Promise<ProcessQualification<ProcessScopeIdentity>>
+  qualifyPrincipal(c: ProcessBindingCall<E>, principal: ProcessSourceRef): Promise<ProcessQualification<ProcessIdentityStanding>>
+  qualifyGroup(c: ProcessBindingCall<E>, group: ProcessSourceRef): Promise<ProcessQualification<{ active: boolean; ownScope: ProcessSourceScope; membersEligible: boolean }>>
+}
+```
+
+Project getIdentityDirectoryQuery, getIdentityStandingQuery and current authorised directory/governance facts. The tenant-wide anchor is the exact independently established founding/root group of that tenant, not guessed from an arbitrary group or used as source ownership. A personal context verifies the unique permanent group, owner and home scope (null tenant only if truly installation-personal). No permissions or membership invented; groups and member eligibility are qualified; ambiguous/absent/inactive references refuse affected use. Revalidate before any role change.
