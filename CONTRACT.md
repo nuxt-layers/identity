@@ -297,8 +297,8 @@ Every method takes `(authority: Authority, input)`. A method marked ✎ takes `C
 | `.setRules` ✎ | `{ groupId, rules: GroupRules }` | `group-settings:manage` |
 | `getIdentityOwners().list` | `{ groupId } & PageQuery` → `OwnerRecord[]` | `groups:view` |
 | `.appoint` ✎, `.withdraw` ✎ | `{ groupId, identityId, evidenceRef?: Ref }` | `group-owners:manage` |
-| `getIdentityMemberships().list` | `{ groupId } & PageQuery` → `MembershipRecord[]` | `memberships:view` |
-| `.get` | `{ membershipId }` → `MembershipRecord` | `memberships:view` or self |
+| `getIdentityMemberships().list` | `MembershipListInput` → `MembershipListItem[]` | `memberships:view` |
+| `.get` | `{ membershipId }` → `MembershipListItem` | `memberships:view` or self |
 | `.pause` ✎, `.resume` ✎, `.leave` ✎ | `{ membershipId }` | self |
 | `.suspend` ✎, `.restore` ✎ | `{ membershipId, reasonCode }` | `memberships:suspend` |
 | `.remove` ✎ | `{ membershipId, reasonCode }` | `memberships:remove` |
@@ -362,6 +362,18 @@ type Readiness = 'ready' | 'restricted' | 'degraded' | 'unavailable' | 'unknown'
 ```
 
 `IdentityOperation` is the closed union of `<factory>.<method>` names above and below (for example `groups.create`), exported as `IDENTITY_OPERATIONS`.
+
+`MembershipListInput` and `MembershipListItem`:
+
+```ts
+type MembershipListInput = { groupId: Id,
+  kinds?: MembershipKind[], states?: MembershipState[], standings?: Standing[],
+  effectiveFrom?: Instant, effectiveTo?: Instant, owner?: boolean,
+  sort?: 'started' | 'created' | 'state' | 'reference', direction?: 'asc' | 'desc', cursor?: string, limit?: number }
+type MembershipListItem = MembershipRecord & { standing: Standing | null /* null: may not be disclosed to this viewer */ }
+```
+
+Without `states`, ended memberships are excluded. The effective interval selects memberships whose start-to-end period overlaps it. Fields combine with AND and values with OR, within the authorised memberships and before pagination and counts, tie-broken by `membershipId`. `reference` sorts by `membershipId`. A `standings` filter never matches an undisclosed standing. On `GET /groups/:groupId/members` several values repeat the `kind`, `state` and `standing` parameters.
 
 ### Admission by token
 
@@ -450,7 +462,7 @@ Rooted at `/api/identity` (`IDENTITY_API_PREFIX`). Strict JSON of at most 64 KiB
 | `GET /exports/:id`, `/exports/:id/content`; `POST /exports/:id/cancel` | `exports.*` |
 | `GET /operations/:requestId`, `/reports`, `/health/detail`; `POST /operations/replay`, `/retry` | `operations.*` |
 
-`useIdentity()` has one typed method per route, named `<factory><Method>` (`groupsCreate`, `membershipsLeave`), taking the method's input and resolving to its `Receipt` or `Result`. It decides nothing and rejects with the error body.
+`useIdentity()` has one typed method per route, named `<factory><Method>` (`groupsCreate`, `membershipsLeave`), taking the method's input and resolving to its `Receipt` or `Result`. It decides nothing and rejects with the error body. Where a route serves two factories the client method follows the factory that defines the operation: `POST /groups/:groupId/invitations` is `joiningInvite`, and `GET` on the same path is `invitationsList`.
 
 ### Events
 
@@ -595,6 +607,15 @@ Unchanged: the version 1 methods of `getIdentityProvisioning`, the read shapes o
 | Audit, Notifications, Reporting, Search, Message Queue, Scheduler | Custody, delivery and execution | Evidence, events, tasks, scoped measures |
 
 Identity stores only identifiers, states, codes, instants, digests, sealed short-lived delivery secrets and group, tenant and service names, isolated by tenant in code and in the database. Identifiers and relationships are personal data.
+
+## Open consumer requests
+
+Recorded for the owner; not part of this contract.
+
+| Consumer | Request | Effect meanwhile |
+|---|---|---|
+| User | Delivery status on `InvitationRecord` | Delivery is not shown |
+| User | A bounded batch read of memberships by ID | Name matches are read one at a time |
 
 ## Test substitutes
 

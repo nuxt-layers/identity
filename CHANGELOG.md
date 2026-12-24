@@ -4,6 +4,7 @@ All notable changes to `@nuxt-layers/identity`. Historical release records are r
 
 ## Unreleased
 
+- Target contract, for the User workspace (not implemented): the membership list gains kind, state, standing, effective interval and owner filters with `started` and `reference` sorts; memberships returned by list and get carry `standing`; the invitation issue client method is named `joiningInvite`.
 - Publish the target contract for version 2 in `CONTRACT.md`, derived from the approved conceptual design, as the specification the code will be rebuilt from. It is not implemented or released. It breaks version 1, notably by removing the built-in approvals engine and safety periods; the version 1 code is unchanged.
 - Declare infrastructure requirements and the development toolchain (`infrastructure-requirements.json`, `toolchain.json`), and adopt the shared repository instructions and configuration.
 
