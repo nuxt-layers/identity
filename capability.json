@@ -27,6 +27,16 @@
       "contractVersion": "1",
       "optional": true,
       "purpose": "styles the default pages and components; without it they render unstyled but fully functional"
+    },
+    {
+      "capability": "UUIDGenerator",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "generate-uuid",
+        "validate-uuid"
+      ],
+      "purpose": "New stable owned identifiers and validation; direct library dependency."
     }
   ],
   "publicExports": [
