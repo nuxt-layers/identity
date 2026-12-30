@@ -1,0 +1,357 @@
+{
+  "schemaVersion": 1,
+  "profile": "conceptual",
+  "id": "identity",
+  "name": "Identity",
+  "description": "Owns opaque principals, standing, tenants, groups, memberships and digital governance lifecycle.",
+  "kind": "capability",
+  "subtype": "service",
+  "classification": "foundation",
+  "ownership": "domain",
+  "designRecord": "docs/capabilities/identity/capability-record.md",
+  "provides": [
+    {
+      "id": "principal-lifecycle",
+      "type": "service",
+      "description": "principal lifecycle within the stated ownership boundary."
+    },
+    {
+      "id": "tenant-governance",
+      "type": "service",
+      "description": "tenant governance within the stated ownership boundary."
+    },
+    {
+      "id": "group-lifecycle",
+      "type": "service",
+      "description": "group lifecycle within the stated ownership boundary."
+    },
+    {
+      "id": "membership-management",
+      "type": "service",
+      "description": "membership management within the stated ownership boundary."
+    },
+    {
+      "id": "standing-query",
+      "type": "service",
+      "description": "standing query within the stated ownership boundary."
+    },
+    {
+      "id": "directory-query",
+      "type": "service",
+      "description": "Independently available scoped source reads of current tenant/group context and direct memberships; only necessary trusted service facts, no user permission decision or mutation."
+    },
+    {
+      "id": "governance-facts",
+      "type": "service",
+      "description": "Independently available current source facts for digital owner, group and tenant governance and applicable lifecycle revisions; not an access decision or procedural approval."
+    },
+    {
+      "id": "identity-admission",
+      "type": "service",
+      "description": "Bound invitation and direct membership admission, eligibility and source outcomes."
+    },
+    {
+      "id": "identity-governance",
+      "type": "service",
+      "description": "Digital owner assignments, source governance intents, recovery and qualified account association."
+    },
+    {
+      "id": "identity-reservations",
+      "type": "port",
+      "description": "Operation-bound current authority admission reservations and fencing."
+    },
+    {
+      "id": "identity-disposition",
+      "type": "service",
+      "description": "Scoped identity data export, correction, lawful hold, disposal and source receipts."
+    },
+    {
+      "id": "identity-events",
+      "type": "event",
+      "description": "Versioned committed source facts and durable outbox handoff."
+    },
+    {
+      "id": "identity-diagnostics",
+      "type": "service",
+      "description": "Bounded operational status, task execution and attributable diagnostics."
+    },
+    {
+      "id": "identity-reporting",
+      "type": "query",
+      "description": "Authorised source measures and freshness-qualified reporting projections."
+    },
+    {
+      "id": "identity-settings",
+      "type": "configuration",
+      "description": "Technical setting declarations and accepted effective inputs, not governance policy."
+    },
+    {
+      "id": "identity-errors",
+      "type": "errors",
+      "description": "Stable Identity error vocabulary and normalisation inputs."
+    },
+    {
+      "id": "identity-http",
+      "type": "http-api",
+      "description": "Guarded user and administration transport mapped to typed operations."
+    },
+    {
+      "id": "identity-presentation",
+      "type": "presentation",
+      "description": "Optional complete embeddable Identity workspace."
+    },
+    {
+      "id": "help-resources",
+      "type": "data",
+      "description": "Source-owned native help resources."
+    },
+    {
+      "id": "internationalisation-resources",
+      "type": "data",
+      "description": "Source-owned namespaced interface message resources."
+    }
+  ],
+  "requires": [
+    {
+      "id": "clock",
+      "interface": "current-time",
+      "optional": false,
+      "scope": "Qualified source timestamps, expiry and admission",
+      "rationale": "Authoritative time required"
+    },
+    {
+      "id": "clock",
+      "interface": "temporal-arithmetic",
+      "optional": false,
+      "scope": "Effective intervals and lifecycle deadlines",
+      "rationale": "Qualified time calculations"
+    },
+    {
+      "id": "clock",
+      "interface": "temporal-validation",
+      "optional": false,
+      "scope": "Validation of time and bounds",
+      "rationale": "Reject invalid time"
+    },
+    {
+      "id": "random-signature",
+      "interface": "generate-uuid",
+      "optional": false,
+      "scope": "New owned opaque identifiers",
+      "rationale": "Stable identifier generation"
+    },
+    {
+      "id": "random-signature",
+      "interface": "validate-uuid",
+      "optional": false,
+      "scope": "New identifier validation",
+      "rationale": "Validate new identifiers without changing legacy IDs"
+    },
+    {
+      "id": "cryptographic",
+      "interface": "content-digests",
+      "optional": false,
+      "scope": "Invitation and immutable request commitments",
+      "rationale": "Qualified digests"
+    },
+    {
+      "id": "cryptographic",
+      "interface": "cryptographic-profiles",
+      "optional": false,
+      "scope": "Cryptographic profile eligibility",
+      "rationale": "Require reviewed applicable profiles"
+    },
+    {
+      "id": "cryptographic",
+      "interface": "authenticated-encryption",
+      "optional": false,
+      "scope": "Protected opaque pagination cursors",
+      "rationale": "Scope-protected cursor integrity and confidentiality"
+    },
+    {
+      "id": "error-normalisation",
+      "interface": "normalise-error",
+      "optional": false,
+      "scope": "Source-owned safe error projection",
+      "rationale": "Shared error contract"
+    },
+    {
+      "id": "error-normalisation",
+      "interface": "prepare-message-reference",
+      "optional": false,
+      "scope": "Safe message references",
+      "rationale": "Shared message contract"
+    },
+    {
+      "id": "ui",
+      "interface": "component-library",
+      "optional": true,
+      "scope": "Native workspace enabled",
+      "rationale": "Reusable accessible controls.",
+      "absenceMode": "Headless operation remains available; do not enable native workspace."
+    },
+    {
+      "id": "theme-manager",
+      "interface": "effective-theme",
+      "optional": true,
+      "scope": "Native workspace enabled",
+      "rationale": "Semantic presentation theme.",
+      "absenceMode": "Headless operation remains available; do not enable native workspace."
+    }
+  ],
+  "relationships": [
+    {
+      "target": "authentication",
+      "type": "information-exchange",
+      "rationale": "Publishes independent standing/lifecycle facts; protected operations receive verified caller and assurance as bound inputs, without reverse service calls."
+    },
+    {
+      "target": "authorisation",
+      "type": "information-exchange",
+      "rationale": "Publishes independent directory/governance facts; protected operations consume pre-established scoped decision evidence without a reverse decision callback."
+    },
+    {
+      "target": "profile",
+      "type": "information-exchange",
+      "rationale": "Cooperate through source-owned public boundaries; see canonical record."
+    },
+    {
+      "target": "party",
+      "type": "information-exchange",
+      "rationale": "Cooperate through source-owned public boundaries; see canonical record."
+    },
+    {
+      "target": "verification",
+      "type": "information-exchange",
+      "rationale": "Cooperate through source-owned public boundaries; see canonical record."
+    },
+    {
+      "target": "audit",
+      "type": "information-exchange",
+      "rationale": "Cooperate through source-owned public boundaries; see canonical record."
+    },
+    {
+      "target": "configuration",
+      "type": "information-exchange",
+      "rationale": "Contributes technical setting declarations and consumes approved effective inputs; no reverse provider call or Policy implementation."
+    },
+    {
+      "target": "clock",
+      "type": "interface-consumption",
+      "rationale": "Qualified time."
+    },
+    {
+      "target": "cryptographic",
+      "type": "interface-consumption",
+      "rationale": "Reviewed invitation, commitment and cursor protection."
+    },
+    {
+      "target": "random-signature",
+      "type": "interface-consumption",
+      "rationale": "Opaque IDs."
+    },
+    {
+      "target": "error-normalisation",
+      "type": "interface-consumption",
+      "rationale": "Source error projection."
+    },
+    {
+      "target": "ui",
+      "type": "interface-consumption",
+      "rationale": "Optional workspace."
+    },
+    {
+      "target": "theme-manager",
+      "type": "interface-consumption",
+      "rationale": "Optional workspace."
+    },
+    {
+      "target": "workflow",
+      "type": "information-exchange",
+      "rationale": "Externally obtained bound procedure evidence only; no execution or direct dependency."
+    },
+    {
+      "target": "legal-compliance",
+      "type": "information-exchange",
+      "rationale": "Qualified lawful constraints and recovery evidence."
+    },
+    {
+      "target": "privacy",
+      "type": "information-exchange",
+      "rationale": "Scoped disclosure and rights evidence."
+    },
+    {
+      "target": "logging",
+      "type": "information-exchange",
+      "rationale": "Source diagnostics to designated owner through outer composition."
+    },
+    {
+      "target": "message-queue",
+      "type": "information-exchange",
+      "rationale": "Durable source event handoff through outer composition."
+    },
+    {
+      "target": "scheduler",
+      "type": "information-exchange",
+      "rationale": "Scheduler-neutral task contributions."
+    },
+    {
+      "target": "notifications",
+      "type": "information-exchange",
+      "rationale": "Scoped recipient and delivery handoff."
+    },
+    {
+      "target": "reporting",
+      "type": "information-exchange",
+      "rationale": "Authorised source measures."
+    },
+    {
+      "target": "search",
+      "type": "information-exchange",
+      "rationale": "Optional safe source projections."
+    },
+    {
+      "target": "integrations",
+      "type": "information-exchange",
+      "rationale": "Qualified external evidence and structural interoperability."
+    },
+    {
+      "target": "caching",
+      "type": "information-exchange",
+      "rationale": "Optional non-authoritative display projection; no authority cache."
+    },
+    {
+      "target": "localisation",
+      "type": "information-exchange",
+      "rationale": "Source messages and optional user-content translation."
+    },
+    {
+      "target": "help",
+      "type": "information-exchange",
+      "rationale": "Native help contribution."
+    },
+    {
+      "target": "observability",
+      "type": "information-exchange",
+      "rationale": "Scoped source operational signals."
+    }
+  ],
+  "governingDecisions": [
+    "ADR-0001",
+    "ADR-0002",
+    "ADR-0003",
+    "ADR-0005",
+    "ADR-0006",
+    "ADR-0007",
+    "ADR-0008",
+    "ADR-0009",
+    "ADR-0011",
+    "ADR-0012",
+    "ADR-0016",
+    "ADR-0017",
+    "ADR-0018",
+    "ADR-0019",
+    "ADR-0022"
+  ],
+  "unresolvedRelationships": []
+}
